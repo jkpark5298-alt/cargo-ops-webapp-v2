@@ -103,10 +103,13 @@ export function isSkdMissing(flight: MonthlyFlight): boolean {
   return !flight.skdTime;
 }
 
-/** 화면에 쓸 ETD/ETA: 유형 1은 API 변경시각 우선, 유형 2는 월간 SKD 시각(SKD 미입력 편은 API 예정시각) */
+/**
+ * 화면에 쓸 ETD/ETA: 유형 1은 API 변경시각 우선.
+ * 유형 2는 인천 API 를 쓰지 않고 월간 SKD 시각만 쓴다(등록번호/AFOCS 엑셀을 올렸다면 그 시각이 월간 SKD 에 반영되어 있다).
+ */
 export function displayTime(flight: MonthlyFlight, viewType: ViewType): string {
   if (viewType === 1) return flight.apiTime || flight.skdTime || flight.apiSchedTime;
-  return flight.skdTime || flight.apiSchedTime || flight.apiTime;
+  return flight.skdTime;
 }
 
 /**
@@ -131,6 +134,7 @@ export function parseShiftOverride(value?: string): { date: string; shift: Shift
 
 /** 이 일자·조에 표시할 편: 조를 직접 지정한 편은 지정한 일자·조에만, 나머지는 시간 기준 */
 export function belongsToShift(f: MonthlyFlight, date: string, shift: ShiftCode, viewType: ViewType): boolean {
+  if (viewType === 2 && !f.skdTime) return false; // 유형 2는 API 에만 있는 편(SKD 미입력)을 보여 주지 않는다
   const override = parseShiftOverride(f.shiftOverride);
   if (override) return override.date === date && override.shift === shift;
   return isInShift(displayTime(f, viewType), date, shift);
@@ -446,6 +450,25 @@ export function saveMonthlyRecords(records: MonthlyInputRecord[], options: { rep
     "/flights/monthly-schedule",
     writeInit("POST", { records, replaceDates: options.replaceDates ?? true, source: options.source || "manual" }),
   );
+}
+
+/** 등록번호/AFOCS 엑셀의 일자 + ETD/ETA(변경 시각) */
+export type AfocsTimeItem = {
+  flight: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** HH:mm */
+  time: string;
+  departureCode?: string;
+  arrivalCode?: string;
+  registrationNo?: string;
+};
+
+export type AfocsTimesResult = { updated: number; added: number; unchanged: number; skipped: number; outsideWindow: number };
+
+/** 엑셀의 변경 시각을 월간 SKD 에 반영(편명+일자 기준, 없는 편은 추가, 마지막 업로드 우선) */
+export function applyAfocsTimesToMonthly(items: AfocsTimeItem[]) {
+  return request<AfocsTimesResult>("/flights/monthly-schedule/afocs-times", writeInit("POST", { items }));
 }
 
 /** moveTo: 시간이 바뀐 편을 API 행으로 정리할 때, 직접 지정한 담당을 옮겨 줄 행의 recordKey */

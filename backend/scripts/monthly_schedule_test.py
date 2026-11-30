@@ -306,9 +306,33 @@ chk = {f["recordKey"]: f for f in client.get("/flights/monthly-schedule").json()
 check("정리 삭제: SKD 행 삭제 + 담당(B)이 API 행으로 이동", res.status_code == 200 and f"{d1}|KJ957|ICN|" not in chk and chk[f"{d1}|KJ957|ICN|PVG"]["assigneeSlot"] == "B", (res.text, chk.get(f"{d1}|KJ957|ICN|PVG")))
 check("정리 후 API 행의 moved-from 안내는 사라짐", "apiCheck" not in chk[f"{d1}|KJ957|ICN|PVG"], chk[f"{d1}|KJ957|ICN|PVG"])
 
+# 7-6) 등록번호/AFOCS 엑셀의 변경 시각을 월간 SKD 보다 우선 반영(편명+일자 기준, 경로 무시, 없는 편은 추가, 마지막 업로드 우선)
+client.post("/flights/monthly-schedule", json={"replaceDates": False, "records": [rec("KJ700", f"{d1} 10:00", "ICN", "SFO", "HL7001")]})
+client.post("/flights/monthly-schedule/assignee-slot", json={"recordKey": f"{d1}|KJ700|ICN|SFO", "slot": "B"})
+afocs_items = [
+    {"flight": "KJ700", "date": d1, "time": "11:30", "departureCode": "ICN", "arrivalCode": "LAX"},   # 월간에는 SFO — 경로 달라도 같은 편
+    {"flight": "KJ701", "date": d1, "time": "12:00", "departureCode": "ICN", "arrivalCode": "HKG", "registrationNo": "HL7002"},  # 월간에 없음 → 추가
+    {"flight": "KJ702", "date": d1, "time": ""},                                                       # 시각 없음 → 건너뜀
+    {"flight": "KJ703", "date": prev_month_day, "time": "09:00"},                                     # 보관 기간 밖
+]
+res = client.post("/flights/monthly-schedule/afocs-times", json={"items": afocs_items})
+body = res.json()
+check("엑셀 시각 반영: 수정 1·추가 1·건너뜀 1·기간 밖 1", res.status_code == 200 and (body["updated"], body["added"], body["skipped"], body["outsideWindow"]) == (1, 1, 1, 1), res.text)
+byk = {f["recordKey"]: f for f in client.get("/flights/monthly-schedule").json()["flights"] if f["flightDate"] == d1}
+k700 = byk[f"{d1}|KJ700|ICN|SFO"]
+check("월간 SKD 행의 시각만 엑셀 값으로(경로·등록기호·담당 유지, 행 중복 없음)", k700["skdTime"] == f"{d1} 11:30" and k700["arrivalCode"] == "SFO" and k700["registrationNo"] == "HL7001" and k700["assigneeSlot"] == "B"
+      and len([k for k in byk if "|KJ700|" in k]) == 1, k700)
+k701 = byk[f"{d1}|KJ701|ICN|HKG"]
+check("월간 SKD 에 없던 편은 새 편으로 추가(source=afocs-excel)", k701["skdTime"] == f"{d1} 12:00" and k701["source"] == "afocs-excel" and k701["registrationNo"] == "HL7002", k701)
+res = client.post("/flights/monthly-schedule/afocs-times", json={"items": afocs_items[:2]})
+check("같은 엑셀을 다시 올려도 변동 없음(중복 추가 없음)", res.json()["updated"] == 0 and res.json()["unchanged"] == 2 and len([f for f in client.get("/flights/monthly-schedule").json()["flights"] if f["flight"] in ("KJ700", "KJ701") and f["flightDate"] == d1]) == 2, res.text)
+client.post("/flights/monthly-schedule", json={"replaceDates": False, "records": [rec("KJ700", f"{d1} 10:00", "ICN", "SFO", "HL7001")]})
+k700 = next(f for f in client.get("/flights/monthly-schedule").json()["flights"] if f["recordKey"] == f"{d1}|KJ700|ICN|SFO")
+check("마지막 업로드 우선: 월간 SKD 를 다시 올리면 월간 값(10:00)으로 돌아감", k700["skdTime"] == f"{d1} 10:00", k700)
 # 8) 토큰 보호
 os.environ["API_ACCESS_TOKEN"] = "t"
 check("토큰 설정 시 저장은 토큰 필요", client.post("/flights/monthly-schedule", json={"records": []}).status_code == 401)
+check("토큰 설정 시 엑셀 시각 반영도 토큰 필요", client.post("/flights/monthly-schedule/afocs-times", json={"items": []}).status_code == 401)
 check("조회는 토큰 없이 가능", client.get("/flights/monthly-schedule").status_code == 200)
 os.environ.pop("API_ACCESS_TOKEN", None)
 

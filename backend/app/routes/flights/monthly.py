@@ -16,6 +16,7 @@ from app.services.aircraft_registration import (
 from app.services.api_auth import require_api_token
 from app.services.monthly_schedule import (
     _api_checks,
+    _apply_afocs_times,
     _assignee_to_client,
     _delete_monthly_flight,
     _last_api_refresh_iso,
@@ -49,6 +50,19 @@ class MonthlySaveRequest(BaseModel):
     # True: 올린 일자의 기존 편 중 이번 목록에 없는 편은 지운다(월간 SKD 재업로드). 한 줄 수정은 False.
     replaceDates: bool = True
     source: str = "manual"
+
+
+class AfocsTimeItem(BaseModel):
+    flight: str
+    date: str
+    time: str  # HH:mm — 등록번호/AFOCS 엑셀의 ETD/ETA(변경 시각)
+    departureCode: str = ""
+    arrivalCode: str = ""
+    registrationNo: str = ""
+
+
+class AfocsTimesRequest(BaseModel):
+    items: List[AfocsTimeItem] = Field(default_factory=list)
 
 
 class AssigneeSlotRequest(BaseModel):
@@ -155,6 +169,16 @@ async def save_monthly_schedule(payload: MonthlySaveRequest) -> Dict[str, Any]:
         except Exception as exc:
             result["registrationError"] = str(exc)
     return {"success": True, **result, "registrationSaved": registration_saved}
+
+
+@router.post("/monthly-schedule/afocs-times", dependencies=[Depends(require_api_token)])
+async def apply_monthly_afocs_times(payload: AfocsTimesRequest) -> Dict[str, Any]:
+    """등록번호/AFOCS 엑셀 업로드의 일자·ETD/ETA 를 월간 SKD 보다 우선해 반영(마지막 업로드 우선)."""
+    try:
+        result = _apply_afocs_times([i.dict() for i in payload.items])
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"월간 SKD 시각 반영 실패: {exc}") from exc
+    return {"success": True, **result}
 
 
 @router.delete("/monthly-schedule/{record_key:path}", dependencies=[Depends(require_api_token)])

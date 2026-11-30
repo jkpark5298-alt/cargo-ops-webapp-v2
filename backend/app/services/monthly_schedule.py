@@ -318,6 +318,82 @@ def _delete_monthly_flight(record_key: str, move_to: str = "") -> None:
     _delete_keys([record_key])
 
 
+def _fill_route(dep: str, arr: str) -> Tuple[str, str]:
+    """KJ 편은 인천(ICN) 출발 또는 도착이므로 한쪽만 있으면 다른 쪽은 ICN."""
+    if dep and dep != "ICN" and not arr:
+        arr = "ICN"
+    elif arr and arr != "ICN" and not dep:
+        dep = "ICN"
+    return dep, arr
+
+
+def _apply_afocs_times(items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """등록번호/AFOCS 엑셀의 일자 + ETD/ETA(변경 시각)를 월간 SKD 에 반영한다(마지막에 올린 것이 이긴다).
+
+    - 편명 + 일자가 같은 월간 SKD 행이 있으면 그 행의 skd_time 만 바꾼다. 경로(DEP/ARR)는 비교하지 않으므로
+      엑셀에는 다음 구간(LAX), 월간 SKD 에는 최종 구간(SFO)이 있어도 한 행으로 본다. 담당·조 지정·등록기호는 그대로 둔다.
+    - 월간 SKD 에 없는 편은 새 편(source=afocs-excel)으로 추가한다. 잘못 들어온 편은 사람이 확인해 삭제한다.
+    - 같은 편명이 하루에 여러 번이면 출발/도착 방향이 같고 시각이 가까운 행에 붙인다."""
+    start, end, _ = _retention_window()
+    skipped = outside = 0
+    wanted: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+    for item in items:
+        flight = _norm_flight(item.get("flight"))
+        day = str(item.get("date") or "").strip()[:10]
+        m = re.fullmatch(r"(\d{1,2}):(\d{2})", str(item.get("time") or "").strip())
+        if not re.fullmatch(r"KJ\d{2,4}", flight) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) or not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+            skipped += 1
+            continue
+        if not (start <= day <= end):
+            outside += 1
+            continue
+        skd = f"{day} {int(m.group(1)):02d}:{m.group(2)}"
+        dep, arr = _fill_route(_norm_code(item.get("departureCode")), _norm_code(item.get("arrivalCode")))
+        wanted[(flight, day, skd)] = {
+            "flight": flight, "flightDate": day, "skdTime": skd, "departureCode": dep, "arrivalCode": arr,
+            "registrationNo": _norm_hl(item.get("registrationNo")),
+        }
+    if not wanted:
+        return {"updated": 0, "added": 0, "unchanged": 0, "skipped": skipped, "outsideWindow": outside}
+
+    days = sorted({k[1] for k in wanted})
+    groups: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    for r in _list_flights(days[0], days[-1]):
+        if not _is_api_only(r):  # SKD 미입력(API 에만 있는) 행은 대상이 아님 — 엑셀 값으로 새 SKD 편이 된다
+            groups.setdefault((r["flight"], r["flight_date"]), []).append(r)
+
+    updates: List[Dict[str, Any]] = []
+    added: List[Dict[str, Any]] = []
+    unchanged = 0
+    used: set = set()
+    for (flight, day, skd), item in sorted(wanted.items(), key=lambda kv: kv[0][2]):
+        cands = [r for r in groups.get((flight, day), []) if r["record_key"] not in used]
+        if not cands:
+            added.append(item)
+            continue
+        item_dir = _direction({"departure_code": item["departureCode"], "arrival_code": item["arrivalCode"]})
+        new_time = _parse_minute(skd)
+
+        def rank(r: Dict[str, Any]) -> Tuple[int, float]:
+            row_dir = _direction(r)
+            old = _parse_minute(r.get("skd_time", ""))
+            gap = abs((old - new_time).total_seconds()) if old and new_time else 0.0
+            return (0 if not item_dir or not row_dir or item_dir == row_dir else 1, gap)
+
+        best = min(cands, key=rank)
+        used.add(best["record_key"])
+        if best.get("skd_time") == skd:
+            unchanged += 1
+        else:
+            updates.append({**best, "skd_time": skd, "updated_at": _ts()})
+
+    _upsert_rows(updates)
+    saved = 0
+    if added:
+        saved = _save_monthly_flights(added, replace_dates=False, source="afocs-excel")["saved"]
+    return {"updated": len(updates), "added": saved, "unchanged": unchanged, "skipped": skipped, "outsideWindow": outside}
+
+
 def _set_assignee_slot(record_key: str, slot: str) -> Optional[Dict[str, Any]]:
     slot = str(slot or "").strip().upper()[:1]
     if slot and slot not in SLOTS:

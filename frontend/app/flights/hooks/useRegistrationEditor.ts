@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { prepareAfocsSkdForSave } from "../../lib/afocs-skd";
+import { applyAfocsTimesToMonthly } from "../../lib/monthly-schedule";
 import {
   type AircraftRegistrationRecord,
   type FlightRow,
@@ -391,6 +392,29 @@ export function useRegistrationEditor({
         saveAircraftRegistrationRecords(nextRecords);
       }
       setAircraftRegistrationRecords(nextRecords);
+
+      // 엑셀의 일자 + ETD/ETA(변경 시각)를 월간 SKD 에 우선 반영합니다(유형 2·Daily Job SKD). 마지막에 올린 것이 이깁니다.
+      const afocsTimeItems = excelRows
+        .filter((row) => row.date && /^\d{1,2}:\d{2}$/.test(row.time || ""))
+        .map((row) => ({
+          flight: row.flight,
+          date: row.date,
+          time: row.time,
+          departureCode: row.departureCode,
+          arrivalCode: row.arrivalCode,
+          registrationNo: row.registrationNo,
+        }));
+      if (afocsTimeItems.length > 0) {
+        try {
+          const monthly = await applyAfocsTimesToMonthly(afocsTimeItems);
+          serverMessage += ` · 월간 SKD 시각 수정 ${monthly.updated}건·추가 ${monthly.added}건`;
+        } catch (monthlyError) {
+          serverMessage +=
+            monthlyError instanceof Error
+              ? ` · 월간 SKD 시각 반영 실패: ${monthlyError.message}`
+              : " · 월간 SKD 시각 반영 실패";
+        }
+      }
 
       const nextMap = { ...hlNumberMap, ...uniqueHlByFlight };
       conflictingHlFlights.forEach((flight) => {

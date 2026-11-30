@@ -642,6 +642,11 @@ test("mergeScheduleRegistrationIntoRoom: 기록(최근 저장) > 이전 방 값 
     assert.strictEqual(monthly.displayTime(f, 1), "2026-11-06 23:40");
     assert.strictEqual(monthly.displayTime(f, 2), "2026-11-06 23:00");
     assert.strictEqual(monthly.displayTime({ ...f, apiTime: "" }, 1), "2026-11-06 23:00");
+    // 유형 2는 인천 API 를 쓰지 않는다: SKD 시각이 없으면 비어 있고, 그런 편(API 에만 있는 편)은 조 목록에서도 제외
+    const apiOnly = { recordKey: "x", flight: "KJ9", skdTime: "", apiTime: "2026-11-06 10:00", apiSchedTime: "2026-11-06 09:50", shiftOverride: "2026-11-06|A" };
+    assert.strictEqual(monthly.displayTime(apiOnly, 2), "");
+    assert.deepStrictEqual(monthly.flightsForShift([apiOnly], "2026-11-06", "A", 2), []);
+    assert.deepStrictEqual(monthly.flightsForShift([apiOnly], "2026-11-06", "A", 1).map((x) => x.flight), ["KJ9"]);
     assert.deepStrictEqual(monthly.type1Dates("2026-11-30"), ["2026-11-30", "2026-12-01", "2026-12-02"]);
   });
   test("근무조 목록: S조는 22:01~익일 새벽 편, C조는 23:59까지, 시간순 정렬", () => {

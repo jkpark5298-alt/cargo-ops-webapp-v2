@@ -316,7 +316,7 @@ const setValue = async (el, value, eventName = "change") => {
   await setValue(container.querySelector('select[aria-label="일자 선택"]'), "2026-11-08");
   await clickText(container, "A조");
   const missRow2 = rows(container).find((r) => r[0] === "KJ387");
-  check("유형 2: SKD 미입력 편은 API 예정시각(13:30)으로 표시", missRow2 && missRow2[4].includes("11-08 13:30") && missRow2[4].includes("SKD 미입력"), missRow2);
+  check("유형 2: API 에만 있는 편(SKD 미입력)은 표시하지 않음(API 미사용)", missRow2 === undefined, missRow2);
   await clickText(container, "유형 1");
 
   // 다른 일자로 지연된 편(KJ390)과 SKD 만 다른 편(KJ957): API 변경 / SKD 변경을 각각 표시
