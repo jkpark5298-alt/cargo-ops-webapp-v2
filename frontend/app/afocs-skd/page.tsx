@@ -6,6 +6,7 @@ import {
   SHIFTS,
   activeSlots,
   addDays,
+  apiCheckNotice,
   arrivalOf,
   assignSlots,
   assigneeLabel,
@@ -195,10 +196,13 @@ export default function MonthlyScheduledFlightPage() {
     }
   };
 
-  const removeFlight = async (recordKey: string, flight: string) => {
-    if (!window.confirm(`${flight} 편을 월간 SKD에서 삭제할까요?`)) return;
+  const removeFlight = async (recordKey: string, flight: string, moveTo?: string) => {
+    const message = moveTo
+      ? `${flight} 편의 이 SKD 행을 삭제할까요?\nAPI에 등록된 행은 그대로 남고, 직접 지정한 담당은 그 행으로 옮겨집니다.`
+      : `${flight} 편을 월간 SKD에서 삭제할까요?`;
+    if (!window.confirm(message)) return;
     try {
-      await deleteMonthlyFlight(recordKey);
+      await deleteMonthlyFlight(recordKey, moveTo);
       await load(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "삭제 실패");
@@ -346,6 +350,7 @@ export default function MonthlyScheduledFlightPage() {
                 shown.map((f) => {
                   const time = displayTime(f, viewType);
                   const changeLines = viewType === 1 ? timeChangeLines(f, date) : [];
+                  const notice = viewType === 1 ? apiCheckNotice(f, date) : null;
                   const slot = slots[f.recordKey];
                   const hi = isHighlightedAssignee(slot, names); // 박종규 담당: 행 전체 굵게 + 굵은 노란 테두리
                   const cell = (i: number) => cellStyle(hi, i, editMode ? 9 : 8);
@@ -366,6 +371,16 @@ export default function MonthlyScheduledFlightPage() {
                             {line.label} {line.text}
                           </div>
                         ))}
+                        {notice ? (
+                          <div style={mismatchStyle} data-api-check={f.apiCheck?.kind}>
+                            {notice.text}
+                            {notice.removable && !editMode ? (
+                              <button type="button" onClick={() => void removeFlight(f.recordKey, f.flight, notice.moveTo)} style={{ ...deleteButtonStyle, marginLeft: 6, padding: "1px 6px", fontSize: 11 }} data-api-check-delete="1">
+                                이 행 삭제
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : null}
                         {viewType === 1 && f.apiRemark ? <div style={remarkStyle}>{f.apiRemark}</div> : null}
                       </td>
                       <td style={cell(5)}>

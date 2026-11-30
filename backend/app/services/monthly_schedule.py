@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import json
@@ -305,7 +305,16 @@ def _save_monthly_flights(raw_records: List[Dict[str, Any]], replace_dates: bool
     }
 
 
-def _delete_monthly_flight(record_key: str) -> None:
+def _delete_monthly_flight(record_key: str, move_to: str = "") -> None:
+    """편 삭제. move_to 가 있으면(시간이 바뀐 편을 API 행으로 정리) 직접 지정한 담당(A/B/C)을 그 행으로 옮긴다.
+    조 지정은 옮기지 않는다(시간이 바뀌면 조도 달라지므로)."""
+    if move_to:
+        flight_date = record_key.split("|")[0]
+        target_date = move_to.split("|")[0]
+        rows = {r.get("record_key"): r for r in _list_flights(min(flight_date, target_date), max(flight_date, target_date))}
+        source, target = rows.get(record_key), rows.get(move_to)
+        if source and target and source.get("assignee_slot") and not target.get("assignee_slot"):
+            _upsert_rows([{**target, "assignee_slot": source["assignee_slot"], "updated_at": _ts()}])
     _delete_keys([record_key])
 
 
@@ -500,16 +509,19 @@ async def _refresh_monthly_api(fetch_all_kj=None, today: Optional[date] = None) 
     월간 SKD 에 없고 인천 API 에만 있는 편은 'SKD 미입력' 편(source=api)으로 추가한다."""
     if fetch_all_kj is None:
         from app.services.incheon_api import get_all_kj_flight_data as fetch_all_kj  # 늦은 import(순환 방지)
-    today = today or _now_kst().date()
+    started = _now_kst()
+    today = today or started.date()
     days = [(today + timedelta(days=i)).isoformat() for i in range(API_REFRESH_DAYS_AHEAD + 1)]
     stored = _list_flights(days[0], days[-1])
 
     api_rows: List[Dict[str, Any]] = []
     fetched_any = False
+    ok_days: List[str] = []
     for day in days:
         try:
             api_rows.extend(await fetch_all_kj(start_date=day, end_date=day))
             fetched_any = True
+            ok_days.append(day)
         except Exception:
             continue
     if not stored and not api_rows:
@@ -567,8 +579,106 @@ async def _refresh_monthly_api(fetch_all_kj=None, today: Optional[date] = None) 
     _delete_keys([k for k in replaced_keys if k not in new_keys] + stale_api_only)
     result = {"checked": len(stored), "updated": len(changed), "added": len(added), "days": days, "apiRows": len(api_rows)}
     if fetched_any:
-        _last_api_refresh.update({"at": _now_kst(), "result": result})
+        # started/okDays: 'API 와 짝을 못 찾은 SKD 행' 경고(_api_checks)의 기준. 조회에 성공한 일자만 판단한다.
+        _last_api_refresh.update({"at": _now_kst(), "started": started, "okDays": ok_days, "result": result})
     return result
+
+
+# ── SKD 와 API 가 맞지 않는 편 점검 ─────────────────────────────────────
+def _to_kst_naive(value: Any) -> Optional[datetime]:
+    """ISO 문자열/시각 → 한국 시각 naive datetime. 시간대가 없으면 한국 시각으로 본다."""
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        text = str(value or "").strip()
+        if not text:
+            return None
+        try:
+            dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if dt.tzinfo is not None:
+        dt = (dt.astimezone(timezone.utc) + timedelta(hours=9)).replace(tzinfo=None)
+    return dt
+
+
+def _parse_minute(value: str) -> Optional[datetime]:
+    try:
+        return datetime.strptime(value or "", "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+
+
+def _direction(rec: Dict[str, Any]) -> str:
+    if rec.get("departure_code") == "ICN":
+        return "dep"
+    if rec.get("arrival_code") == "ICN":
+        return "arr"
+    return ""
+
+
+def _api_checks(rows: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """마지막 인천 API 갱신에서 짝을 찾지 못한 월간 SKD 행을 점검한다(오늘~3일 뒤, 조회에 성공한 일자만).
+
+    - 같은 편명의 'SKD 미입력'(API 에만 있는) 행이 하루 안팎에 있으면 시간이 크게 바뀐 편으로 보고 서로 연결한다(moved / moved-from).
+      1차 짝찾기가 12시간까지만 보므로, 그보다 크게 바뀐 편(예: 01:10 → 16:20)을 여기서 잡는다.
+    - 연결할 API 행도 없으면 'API 에 없음'(missing: 결항·삭제·입력 오류 확인).
+    자동으로 합치거나 지우지 않는다. 사람이 확인하고 삭제한다."""
+    started = _last_api_refresh.get("started")
+    ok_days = set(_last_api_refresh.get("okDays") or [])
+    if started is None or not ok_days:
+        return {}
+    started = started.replace(microsecond=0)  # 저장된 시각(api_updated_at)이 초 단위라 같은 단위로 비교
+
+    pending: List[Dict[str, Any]] = []
+    api_only: List[Dict[str, Any]] = []
+    for r in rows:
+        if _is_api_only(r):
+            applied = _to_kst_naive(r.get("api_updated_at"))
+            if applied is not None and applied >= started:  # 이번 갱신에서도 API 가 돌려준 행만
+                api_only.append(r)
+            continue
+        if r.get("flight_date") not in ok_days:
+            continue
+        applied = _to_kst_naive(r.get("api_updated_at"))
+        if applied is not None and applied >= started:
+            continue  # 이번 갱신에서 API 와 짝을 찾음
+        updated = _to_kst_naive(r.get("updated_at"))
+        if updated is not None and updated > started:
+            continue  # 마지막 갱신 뒤에 올린/수정한 행은 아직 확인 전
+        pending.append(r)
+
+    pairs: List[Tuple[float, Dict[str, Any], Dict[str, Any]]] = []
+    for s in pending:
+        s_time = _parse_minute(s.get("skd_time", ""))
+        if s_time is None:
+            continue
+        for a in api_only:
+            if a.get("flight") != s.get("flight"):
+                continue
+            a_time = _parse_minute(a.get("api_sched_time") or a.get("api_time") or "")
+            if a_time is None or abs((a_time.date() - s_time.date()).days) > 1:
+                continue
+            ds, da = _direction(s), _direction(a)
+            if ds and da and ds != da:
+                continue
+            pairs.append((abs((a_time - s_time).total_seconds()), s, a))
+    pairs.sort(key=lambda p: p[0])
+
+    checks: Dict[str, Dict[str, Any]] = {}
+    used_api: set = set()
+    for gap, s, a in pairs:
+        if s["record_key"] in checks or a["record_key"] in used_api:
+            continue
+        used_api.add(a["record_key"])
+        minutes = int(gap // 60)
+        api_time = a.get("api_time") or a.get("api_sched_time") or ""
+        checks[s["record_key"]] = {"kind": "moved", "apiTime": api_time, "apiRecordKey": a["record_key"], "gapMinutes": minutes}
+        checks[a["record_key"]] = {"kind": "moved-from", "skdTime": s.get("skd_time", ""), "skdRecordKey": s["record_key"], "gapMinutes": minutes}
+    for s in pending:
+        if s["record_key"] not in checks:
+            checks[s["record_key"]] = {"kind": "missing"}
+    return checks
 
 
 async def _maybe_refresh_monthly_api(min_interval_minutes: int = 10, fetch_all_kj=None) -> Optional[Dict[str, Any]]:

@@ -499,6 +499,18 @@ test("mergeScheduleRegistrationIntoRoom: 기록(최근 저장) > 이전 방 값 
     assert.strictEqual(monthly.isHighlightedAssignee("A", { nameA: " 박종규 ", nameB: "", nameC: "" }), true, "앞뒤 공백 무시");
     assert.strictEqual(monthly.isHighlightedAssignee("A", { nameA: "박종규철", nameB: "", nameC: "" }), false, "이름이 정확히 같을 때만");
   });
+  test("API 점검 경고: 12시간 넘게 바뀐 편(moved)·API 행 안내(moved-from)·API 에 없음(missing)", () => {
+    const moved = { apiCheck: { kind: "moved", apiTime: "2026-12-01 16:20", apiRecordKey: "2026-12-01|KJ957|ICN|PVG", gapMinutes: 910 } };
+    assert.deepStrictEqual(monthly.apiCheckNotice(moved, "2026-11-30"), {
+      text: "⚠ API에는 12-01 16:20로 등록됨 (15시간 10분 차이) · 시간이 바뀐 편이면 이 행을 정리하세요",
+      removable: true,
+      moveTo: "2026-12-01|KJ957|ICN|PVG",
+    });
+    const from = { apiCheck: { kind: "moved-from", skdTime: "2026-12-01 01:10", skdRecordKey: "2026-12-01|KJ957|ICN|", gapMinutes: 910 } };
+    assert.deepStrictEqual(monthly.apiCheckNotice(from, "2026-12-01"), { text: "⚠ SKD 01:10 행과 같은 편으로 보임 (15시간 10분 차이)", removable: false });
+    assert.deepStrictEqual(monthly.apiCheckNotice({ apiCheck: { kind: "missing" } }, "2026-12-01"), { text: "⚠ API에 없음 · 결항·삭제·입력 오류인지 확인하세요", removable: true });
+    assert.strictEqual(monthly.apiCheckNotice({}, "2026-12-01"), null, "점검 결과가 없으면 경고 없음");
+  });
   test("시각 안내: API 변경(예정→변경)·AFOCS 대비(10분 미만)·불일치(10분 이상), AFOCS=API 예정이면 생략, 날짜는 선택 일자와 다를 때만", () => {
     // KJ390: API 예정과 SKD 가 다르고 둘 다 현재와 다름 → 두 줄
     const f = { apiSchedTime: "2026-11-06 12:10", apiTime: "2026-11-07 08:05", skdTime: "2026-11-06 18:25" };

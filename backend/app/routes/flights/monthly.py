@@ -15,6 +15,7 @@ from app.services.aircraft_registration import (
 )
 from app.services.api_auth import require_api_token
 from app.services.monthly_schedule import (
+    _api_checks,
     _assignee_to_client,
     _delete_monthly_flight,
     _last_api_refresh_iso,
@@ -71,10 +72,10 @@ class AssigneeNamesRequest(BaseModel):
 
 
 def _fill_registrations_from_records(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """월간 SKD에 등록기호가 없는 편은 ③ 등록번호 / AFOCS 등록 기록(일자+편명[+노선])으로 채운다.
-    월간 SKD에 직접 입력한 값은 그대로 둔다. 편명만 일치하는 값은 쓰지 않는다(날짜마다 기재가 다를 수 있음)."""
-    missing = [r for r in rows if not r.get("registration_no")]
-    if not missing:
+    """③ 등록번호 / AFOCS 등록 기록(일자+편명[+노선])이 있으면 월간 SKD 값보다 우선해 보여 준다.
+    기록이 없으면 월간 SKD 값을 그대로 쓴다. 월간 SKD를 올릴 때 저장되는 등록기호도 같은 기록에 들어가므로
+    가장 최근에 저장한 값이 이긴다. 편명만 일치하는 값은 쓰지 않는다(날짜마다 기재가 다를 수 있음)."""
+    if not rows:
         return rows
     try:
         lookup = _build_aircraft_registration_lookup()
@@ -84,9 +85,6 @@ def _fill_registrations_from_records(rows: List[Dict[str, Any]]) -> List[Dict[st
         return rows
     out: List[Dict[str, Any]] = []
     for row in rows:
-        if row.get("registration_no"):
-            out.append(row)
-            continue
         date = row.get("flight_date", "")
         flight = row.get("flight", "")
         found = lookup.get(
@@ -117,6 +115,8 @@ async def get_monthly_schedule(
             refresh_result = await _maybe_refresh_monthly_api(0 if force else 3)
         flights = _list_flights(start, end)
         assignees = _list_assignees(start, end)
+        # 짝 점검은 연결할 행이 모두 필요하므로 일부 기간만 요청했으면 전체 기간으로 계산한다
+        checks = _api_checks(flights if start is None and end is None else _list_flights())
     except RuntimeError as exc:
         raise _storage_error(exc) from exc
     except Exception as exc:  # Supabase 통신 오류 등
@@ -125,7 +125,10 @@ async def get_monthly_schedule(
         "success": True,
         "title": _monthly_title(),
         "window": {"start": window_start, "end": window_end, "monthLast": month_last},
-        "flights": [_to_client(r) for r in _fill_registrations_from_records(flights)],
+        "flights": [
+            {**_to_client(r), **({"apiCheck": checks[r["record_key"]]} if r.get("record_key") in checks else {})}
+            for r in _fill_registrations_from_records(flights)
+        ],
         "assignees": [_assignee_to_client(r) for r in assignees],
         "apiRefreshedAt": _last_api_refresh_iso(),
         "refresh": refresh_result,
@@ -155,9 +158,9 @@ async def save_monthly_schedule(payload: MonthlySaveRequest) -> Dict[str, Any]:
 
 
 @router.delete("/monthly-schedule/{record_key:path}", dependencies=[Depends(require_api_token)])
-async def delete_monthly_schedule_flight(record_key: str) -> Dict[str, Any]:
+async def delete_monthly_schedule_flight(record_key: str, moveTo: str = "") -> Dict[str, Any]:
     try:
-        _delete_monthly_flight(record_key)
+        _delete_monthly_flight(record_key, moveTo)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"삭제 실패: {exc}") from exc
     return {"success": True}

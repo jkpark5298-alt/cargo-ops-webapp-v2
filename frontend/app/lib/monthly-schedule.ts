@@ -24,7 +24,17 @@ export type MonthlyFlight = {
   apiGate: string;
   apiUpdatedAt: string;
   source: string;
+  /** 서버 점검: 마지막 인천 API 갱신에서 API 와 짝을 찾지 못한 편(없으면 정상) */
+  apiCheck?: MonthlyApiCheck;
 };
+
+export type MonthlyApiCheck =
+  /** SKD 행: 같은 편이 API 에는 다른 시각(12시간 넘게 차이)으로 등록되어 있음 */
+  | { kind: "moved"; apiTime: string; apiRecordKey: string; gapMinutes: number }
+  /** API 에만 있는 행: 같은 편의 SKD 행이 따로 있음 */
+  | { kind: "moved-from"; skdTime: string; skdRecordKey: string; gapMinutes: number }
+  /** SKD 행: API 에서 같은 편을 찾을 수 없음 */
+  | { kind: "missing" };
 
 export type MonthlyAssignee = {
   flightDate: string;
@@ -227,7 +237,7 @@ function minutesBetween(a: string, b: string): number | null {
   return x === null || y === null ? null : Math.abs(y - x);
 }
 
-function formatGap(minutes: number): string {
+export function formatGap(minutes: number): string {
   if (minutes < 60) return `${minutes}분`;
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
@@ -257,6 +267,26 @@ export function timeChangeLines(f: MonthlyFlight, date: string): { label: TimeCh
     }
   }
   return lines;
+}
+
+/**
+ * 월간 SKD 와 인천 API 가 맞지 않는 편의 경고 문구(서버가 apiCheck 로 판정, 유형 1에서만 표시).
+ * removable 이면 SKD 행이므로 '정리(삭제)' 버튼을 함께 보여 준다. moveTo 는 담당 지정을 옮겨 줄 API 행.
+ */
+export function apiCheckNotice(f: MonthlyFlight, date: string): { text: string; removable: boolean; moveTo?: string } | null {
+  const c = f.apiCheck;
+  if (!c) return null;
+  if (c.kind === "moved") {
+    return {
+      text: `⚠ API에는 ${formatChangeTime(c.apiTime, date)}로 등록됨 (${formatGap(c.gapMinutes)} 차이) · 시간이 바뀐 편이면 이 행을 정리하세요`,
+      removable: true,
+      moveTo: c.apiRecordKey,
+    };
+  }
+  if (c.kind === "moved-from") {
+    return { text: `⚠ SKD ${formatChangeTime(c.skdTime, date)} 행과 같은 편으로 보임 (${formatGap(c.gapMinutes)} 차이)`, removable: false };
+  }
+  return { text: "⚠ API에 없음 · 결항·삭제·입력 오류인지 확인하세요", removable: true };
 }
 
 /** '2026-11-06 23:15' → '11-06 23:15' */
@@ -418,8 +448,10 @@ export function saveMonthlyRecords(records: MonthlyInputRecord[], options: { rep
   );
 }
 
-export function deleteMonthlyFlight(recordKey: string) {
-  return request(`/flights/monthly-schedule/${encodeURIComponent(recordKey)}`, writeInit("DELETE"));
+/** moveTo: 시간이 바뀐 편을 API 행으로 정리할 때, 직접 지정한 담당을 옮겨 줄 행의 recordKey */
+export function deleteMonthlyFlight(recordKey: string, moveTo?: string) {
+  const query = moveTo ? `?moveTo=${encodeURIComponent(moveTo)}` : "";
+  return request(`/flights/monthly-schedule/${encodeURIComponent(recordKey)}${query}`, writeInit("DELETE"));
 }
 
 export function setMonthlyAssigneeSlot(recordKey: string, slot: string) {

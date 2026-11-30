@@ -233,7 +233,7 @@ client.post("/flights/aircraft-registrations", json={"mode": "merge", "records":
     {"date": "2026-01-01", "flight": "KJ610", "registrationNo": "HL1111", "source": "excel"}]})
 byf = {f["flight"]: f for f in client.get("/flights/monthly-schedule").json()["flights"] if f["flightDate"] == d0}
 check("월간에 등록기호가 없으면 등록 기록으로 채움", byf["KJ610"]["registrationNo"] == "HL7777", byf["KJ610"])
-check("월간에 입력한 등록기호는 등록 기록이 덮어쓰지 않음", byf["KJ611"]["registrationNo"] == "HL8001", byf["KJ611"])
+check("등록 기록(일자+노선 일치)이 있으면 월간 SKD 값보다 우선", byf["KJ611"]["registrationNo"] == "HL9999", byf["KJ611"])
 client.post("/flights/monthly-schedule", json={"replaceDates": False, "records": [rec("KJ612", f"{d0} 12:00", "ICN", "HKG")]})
 client.post("/flights/aircraft-registrations", json={"mode": "merge", "records": [
     {"date": "2026-01-01", "flight": "KJ612", "registrationNo": "HL2222", "source": "excel"}]})
@@ -255,6 +255,56 @@ check("API 갱신 후에도 조 지정 유지", k967["shiftOverride"] == f"{d0}|
 client.post("/flights/monthly-schedule/shift", json={"recordKey": k967["recordKey"], "shift": ""})
 k967 = next(f for f in client.get("/flights/monthly-schedule").json()["flights"] if f["flight"] == "KJ967")
 check("조 지정 해제(시간 기준으로 복귀)", k967["shiftOverride"] == "", k967)
+
+# 7-5) SKD 와 API 가 맞지 않는 편 점검: 12시간 넘게 바뀐 편(moved), API 에 없는 편(missing)
+client.post("/flights/monthly-schedule", json={"replaceDates": False, "records": [
+    rec("KJ957", f"{d1} 01:10", "ICN", "", "HL7419"),      # API 에는 16:20 으로만 있음(15시간 차이)
+    rec("KJ958", f"{d1} 03:00", "ICN", "HKG"),              # API 에 없음
+    rec("KJ959", f"{d1} 09:00", "ICN", "NRT")]})            # API 에 정상 반영
+client.post("/flights/monthly-schedule/assignee-slot", json={"recordKey": f"{d1}|KJ957|ICN|", "slot": "B"})
+
+
+async def fake_all_kj_moved(start_date, end_date):
+    rows = await fake_all_kj(start_date, end_date)
+    if start_date == d1:
+        rows.append({"flightNo": "KJ957", "departureCode": "ICN", "arrivalCode": "PVG", "formattedScheduleTime": f"{d1.replace('-', '/')} 16:20",
+                     "formattedEstimatedTime": f"{d1.replace('-', '/')} 16:20", "remark": "", "gatenumber": "623"})
+        rows.append({"flightNo": "KJ959", "departureCode": "ICN", "arrivalCode": "NRT", "formattedScheduleTime": f"{d1.replace('-', '/')} 09:00",
+                     "formattedEstimatedTime": f"{d1.replace('-', '/')} 09:00", "remark": "", "gatenumber": "624"})
+    return rows
+
+
+ms._last_api_refresh["at"] = None
+asyncio.run(ms._refresh_monthly_api(fetch_all_kj=fake_all_kj_moved))
+chk = {f["recordKey"]: f for f in client.get("/flights/monthly-schedule").json()["flights"] if f["flightDate"] == d1}
+k957 = chk[f"{d1}|KJ957|ICN|"]
+k957_api = chk[f"{d1}|KJ957|ICN|PVG"]
+check("12시간 넘게 바뀐 편: SKD 행에 moved 경고(API 시각·차이 포함)",
+      k957.get("apiCheck", {}).get("kind") == "moved" and k957["apiCheck"]["apiTime"] == f"{d1} 16:20" and k957["apiCheck"]["gapMinutes"] == 910
+      and k957["apiCheck"]["apiRecordKey"] == f"{d1}|KJ957|ICN|PVG", k957)
+check("같은 편의 API 행에는 moved-from 안내", k957_api.get("apiCheck", {}).get("kind") == "moved-from" and k957_api["apiCheck"]["skdRecordKey"] == f"{d1}|KJ957|ICN|", k957_api)
+check("API 에 아예 없는 SKD 편은 missing 경고", chk[f"{d1}|KJ958|ICN|HKG"].get("apiCheck") == {"kind": "missing"}, chk[f"{d1}|KJ958|ICN|HKG"])
+check("API 와 정상 매칭된 편은 경고 없음", "apiCheck" not in chk[f"{d1}|KJ959|ICN|NRT"], chk[f"{d1}|KJ959|ICN|NRT"])
+check("moved 경고는 자동으로 합치거나 지우지 않음(두 행 모두 존재)", f"{d1}|KJ957|ICN|" in chk and f"{d1}|KJ957|ICN|PVG" in chk)
+
+# 조회에 실패한 일자의 편은 판단하지 않는다(API 장애로 인한 오경고 방지)
+async def fake_all_kj_d1_down(start_date, end_date):
+    if start_date == d1:
+        raise RuntimeError("api down")
+    return await fake_all_kj_moved(start_date, end_date)
+
+
+ms._last_api_refresh["at"] = None
+asyncio.run(ms._refresh_monthly_api(fetch_all_kj=fake_all_kj_d1_down))
+chk = {f["recordKey"]: f for f in client.get("/flights/monthly-schedule").json()["flights"] if f["flightDate"] == d1}
+check("API 조회에 실패한 일자는 경고하지 않음", all("apiCheck" not in f for f in chk.values()), [k for k, f in chk.items() if "apiCheck" in f])
+asyncio.run(ms._refresh_monthly_api(fetch_all_kj=fake_all_kj_moved))
+
+# 경고 행 정리(삭제): 직접 지정한 담당은 API 행으로 옮긴다
+res = client.delete(f"/flights/monthly-schedule/{d1}|KJ957|ICN|?moveTo={d1}|KJ957|ICN|PVG")
+chk = {f["recordKey"]: f for f in client.get("/flights/monthly-schedule").json()["flights"] if f["flightDate"] == d1}
+check("정리 삭제: SKD 행 삭제 + 담당(B)이 API 행으로 이동", res.status_code == 200 and f"{d1}|KJ957|ICN|" not in chk and chk[f"{d1}|KJ957|ICN|PVG"]["assigneeSlot"] == "B", (res.text, chk.get(f"{d1}|KJ957|ICN|PVG")))
+check("정리 후 API 행의 moved-from 안내는 사라짐", "apiCheck" not in chk[f"{d1}|KJ957|ICN|PVG"], chk[f"{d1}|KJ957|ICN|PVG"])
 
 # 8) 토큰 보호
 os.environ["API_ACCESS_TOKEN"] = "t"
