@@ -278,15 +278,15 @@ export function apiCheckNotice(f: MonthlyFlight, date: string): { text: string; 
   if (!c) return null;
   if (c.kind === "moved") {
     return {
-      text: `⚠ API에는 ${formatChangeTime(c.apiTime, date)}로 등록됨 (${formatGap(c.gapMinutes)} 차이) · 시간이 바뀐 편이면 이 행을 정리하세요`,
+      text: `⚠ API에는 ${formatChangeTime(c.apiTime, date)} 등록 (${formatGap(c.gapMinutes)} 차이)`,
       removable: true,
       moveTo: c.apiRecordKey,
     };
   }
   if (c.kind === "moved-from") {
-    return { text: `⚠ SKD ${formatChangeTime(c.skdTime, date)} 행과 같은 편으로 보임 (${formatGap(c.gapMinutes)} 차이)`, removable: false };
+    return { text: `⚠ SKD ${formatChangeTime(c.skdTime, date)} 행과 같은 편 의심 (${formatGap(c.gapMinutes)} 차이)`, removable: false };
   }
-  return { text: "⚠ API에 없음 · 결항·삭제·입력 오류인지 확인하세요", removable: true };
+  return { text: "⚠ API에 없음 (결항·입력 확인)", removable: true };
 }
 
 /** '2026-11-06 23:15' → '11-06 23:15' */

@@ -372,10 +372,10 @@ export default function MonthlyScheduledFlightPage() {
                           </div>
                         ))}
                         {notice ? (
-                          <div style={mismatchStyle} data-api-check={f.apiCheck?.kind}>
-                            {notice.text}
+                          <div style={noticeBoxStyle} data-api-check={f.apiCheck?.kind}>
+                            <div>{notice.text}</div>
                             {notice.removable && !editMode ? (
-                              <button type="button" onClick={() => void removeFlight(f.recordKey, f.flight, notice.moveTo)} style={{ ...deleteButtonStyle, marginLeft: 6, padding: "1px 6px", fontSize: 11 }} data-api-check-delete="1">
+                              <button type="button" onClick={() => void removeFlight(f.recordKey, f.flight, notice.moveTo)} style={noticeButtonStyle} data-api-check-delete="1">
                                 이 행 삭제
                               </button>
                             ) : null}
@@ -484,4 +484,7 @@ function cellStyle(highlight: boolean, _index: number, _total: number): CSSPrope
   return { ...tdStyle, fontWeight: 900, borderBottom: HIGHLIGHT_BORDER };
 }
 const slotSelectStyle: CSSProperties = { border: "none", background: "transparent", color: "#000000", fontSize: 13, fontWeight: "inherit" as CSSProperties["fontWeight"], textAlign: "center" };
+/** API 점검 경고: 폭을 제한해 줄바꿈(ETD/ETA 열이 넓어지지 않게), 버튼은 다음 줄 가운데 */
+const noticeBoxStyle: CSSProperties = { ...mismatchStyle, whiteSpace: "normal", maxWidth: 190, margin: "2px auto 0", lineHeight: 1.35 };
+const noticeButtonStyle: CSSProperties = { marginTop: 3, padding: "1px 8px", background: "#fee2e2", color: "#b91c1c", border: "1px solid #fca5a5", borderRadius: 6, fontSize: 11, cursor: "pointer" };
 const deleteButtonStyle: CSSProperties = { padding: "4px 8px", background: "#fee2e2", color: "#b91c1c", border: "1px solid #fca5a5", borderRadius: 6, fontSize: 12, cursor: "pointer" };
