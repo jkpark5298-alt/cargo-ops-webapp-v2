@@ -350,6 +350,8 @@ export default function MonthlyScheduledFlightPage() {
                 shown.map((f) => {
                   const time = displayTime(f, viewType);
                   const changeLines = viewType === 1 ? timeChangeLines(f, date) : [];
+                  const apiChange = changeLines.find((line) => line.label === "API 변경");
+                  const otherLines = changeLines.filter((line) => line.label !== "API 변경");
                   const notice = viewType === 1 ? apiCheckNotice(f, date) : null;
                   const slot = slots[f.recordKey];
                   const hi = isHighlightedAssignee(slot, names); // 박종규 담당: 행 전체 굵게 + 굵은 노란 테두리
@@ -365,9 +367,17 @@ export default function MonthlyScheduledFlightPage() {
                       <td style={cell(3)}>{arrivalOf(f)}</td>
                       <td style={cell(4)}>
                         {shortDateTime(time)}
+                        {apiChange ? <span style={apiChangeStyle}> (API 변경)</span> : null}
                         {isSkdMissing(f) ? <div style={missingStyle} data-skd-missing="1">SKD 미입력</div> : null}
-                        {changeLines.map((line) => (
-                          <div key={line.label} style={line.label === "API 변경" ? apiChangeStyle : line.label === "불일치" ? mismatchStyle : skdChangeStyle} data-change={line.label}>
+                        {/* API 변경: 시간 옆에 '(API 변경)', 아래 줄에 '예정 → 변경 상태'(예: 18:15 → 22:00 지연) */}
+                        {apiChange ? (
+                          <div style={apiChangeStyle} data-change="API 변경">
+                            {apiChange.text}
+                            {viewType === 1 && f.apiRemark ? ` ${f.apiRemark}` : ""}
+                          </div>
+                        ) : null}
+                        {otherLines.map((line) => (
+                          <div key={line.label} style={line.label === "불일치" ? mismatchStyle : skdChangeStyle} data-change={line.label}>
                             {line.label} {line.text}
                           </div>
                         ))}
@@ -381,7 +391,7 @@ export default function MonthlyScheduledFlightPage() {
                             ) : null}
                           </div>
                         ) : null}
-                        {viewType === 1 && f.apiRemark ? <div style={remarkStyle}>{f.apiRemark}</div> : null}
+                        {viewType === 1 && f.apiRemark && !apiChange ? <div style={remarkStyle}>{f.apiRemark}</div> : null}
                       </td>
                       <td style={cell(5)}>
                         <select
