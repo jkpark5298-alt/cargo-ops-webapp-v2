@@ -21,6 +21,10 @@ export type DailyRecordCardProps = {
   setDailyWorkDate: (value: string) => void;
   resetDailyWorkDateToToday: () => void;
   workDateMismatchWarning?: string;
+  /** '오늘' 버튼이 막혔을 때의 사유(버튼 바로 아래에 표시) */
+  workDateResetMessage?: string;
+  /** '오늘' 버튼이 지난 날짜의 Notion 저장 여부를 확인하는 중 */
+  workDateResetChecking?: boolean;
   images: SavedImage[];
   imageSlots: ImageSlot[];
   getImageBySlot: (images: SavedImage[], slotKey: ImageSlotKey) => SavedImage | null;

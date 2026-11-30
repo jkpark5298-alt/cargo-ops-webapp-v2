@@ -59,6 +59,8 @@ export function DailyRecordCard({
   setDailyWorkDate,
   resetDailyWorkDateToToday,
   workDateMismatchWarning = "",
+  workDateResetMessage = "",
+  workDateResetChecking = false,
   images,
   imageSlots,
   getImageBySlot,
@@ -172,12 +174,20 @@ export function DailyRecordCard({
           <button
             type="button"
             onClick={resetDailyWorkDateToToday}
-            style={todayButtonStyle}
+            disabled={workDateResetChecking}
+            style={workDateResetChecking ? { ...todayButtonStyle, opacity: 0.6, cursor: "wait" } : todayButtonStyle}
           >
-            오늘
+            {workDateResetChecking ? "확인 중…" : "오늘"}
           </button>
         </div>
       </div>
+
+      {workDateResetMessage ? (
+        <div style={workDateMismatchWarningStyle} role="alert" data-work-date-reset-message="1">
+          <div style={workDateMismatchWarningTitleStyle}>오늘 날짜로 바꿀 수 없습니다</div>
+          <div>{workDateResetMessage}</div>
+        </div>
+      ) : null}
 
       {workDateMismatchWarning ? (
         <div style={workDateMismatchWarningStyle} role="alert">

@@ -123,6 +123,8 @@ export default function HomePage() {
   const [rooms, setRooms] = useState<MonitorRoom[]>([]);
   const [note, setNote] = useState("");
   const [notice, setNotice] = useState("");
+  const [dateResetMessage, setDateResetMessage] = useState("");
+  const [dateResetChecking, setDateResetChecking] = useState(false);
   const [scheduleSyncCheckedAt, setScheduleSyncCheckedAt] = useState("");
   const [scheduleApiSyncStatus, setScheduleApiSyncStatus] = useState("");
   const [scheduleApiSyncLoading, setScheduleApiSyncLoading] = useState(false);
@@ -288,16 +290,25 @@ export default function HomePage() {
   // 오늘 날짜로 맞추기: 지난 날짜의 기록이 Notion에 저장된 것을 확인한 경우에만 넘어간다.
   const resetDailyWorkDateToToday = async () => {
     const today = getTodayDateInputValue();
-    if (dailyWorkDate === today) return;
+    setDateResetMessage("");
+    if (dailyWorkDate === today) {
+      setDateResetMessage("이미 오늘 날짜입니다.");
+      return;
+    }
 
     let dailySaved = dailySavedForDate;
     if (!dailySaved) {
+      setDateResetChecking(true);
       try {
         const lookup = await findDailyRecordByDate(dailyWorkDate);
         dailySaved = Boolean(lookup.found && lookup.pageId);
       } catch {
-        setNotice("업무일자의 Notion 저장 여부를 확인하지 못했습니다. 잠시 후 다시 시도하세요.");
+        const message = "업무일자의 Notion 저장 여부를 확인하지 못했습니다. 잠시 후 다시 시도하세요.";
+        setNotice(message);
+        setDateResetMessage(message);
         return;
+      } finally {
+        setDateResetChecking(false);
       }
     }
 
@@ -309,14 +320,19 @@ export default function HomePage() {
       issueSaved: Boolean(issueNotionRecord),
     });
     if (missing.length > 0) {
-      setNotice(
-        `업무일자 ${dailyWorkDate} ${missing.join("·")} 기록이 Notion에 저장되지 않았습니다. 먼저 Notion에 저장한 뒤 오늘 날짜로 맞출 수 있습니다.`,
-      );
+      const message = `업무일자 ${dailyWorkDate} ${missing.join("·")} 기록이 Notion에 저장되지 않았습니다. 먼저 Notion에 저장한 뒤 오늘 날짜로 맞출 수 있습니다.`;
+      setNotice(message);
+      setDateResetMessage(message); // 버튼 바로 아래에도 보여 준다(화면 아래쪽 안내는 눈에 띄지 않음)
       return;
     }
 
     startNewDayFresh(today);
   };
+
+  // 날짜가 바뀌면(직접 선택·자동 전환 포함) 이전 '오늘' 버튼 안내는 지운다.
+  useEffect(() => {
+    setDateResetMessage("");
+  }, [dailyWorkDate]);
 
   // 지난 날짜 기록이 Notion에 저장되면(이 기기·다른 기기 모두) 자동으로 오늘 날짜로 넘어간다.
   useEffect(() => {
@@ -1264,6 +1280,8 @@ export default function HomePage() {
           setDailyWorkDate={handleDailyWorkDateChange}
           resetDailyWorkDateToToday={resetDailyWorkDateToToday}
           workDateMismatchWarning={workDateMismatchWarning}
+          workDateResetMessage={dateResetMessage}
+          workDateResetChecking={dateResetChecking}
           images={images}
           imageSlots={IMAGE_SLOTS}
           getImageBySlot={getImageBySlot}
