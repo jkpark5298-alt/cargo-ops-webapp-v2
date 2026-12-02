@@ -247,13 +247,20 @@ export function useDailyTextSync({
     if (typeof window === "undefined") return;
     if (!draftHydrated) return;
 
+    // 서버 저장본은 볼 때만 확인한다: 화면을 열 때(업무일자를 바꿀 때 포함)와 앱으로 돌아올 때.
+    // (예전: 15초마다 반복, 숨겨진 탭에서도 — Supabase 전송량의 대부분이었다)
     void silentSyncDailyReportFromSupabase();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void silentSyncDailyReportFromSupabase();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    // PC: 다른 창을 쓰다가 브라우저 창을 다시 누르면(focus) 화면 표시 이벤트가 없을 수 있어 함께 본다
+    window.addEventListener("focus", onVisible);
 
-    const interval = setInterval(() => {
-      void silentSyncDailyReportFromSupabase();
-    }, 15000);
-
-    return () => clearInterval(interval);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
     // 입력 중 note/author 변경으로 sync가 재실행되어 덮어쓰지 않도록 업무일자만 구독
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dailyWorkDate, draftHydrated]);

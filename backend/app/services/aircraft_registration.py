@@ -231,7 +231,8 @@ def _record_from_supabase_row(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 _REGISTRATION_TABLE_PATH = "/rest/v1/aircraft_registration_records"
 _REGISTRATION_PAGE_SIZE = 1000
-_REGISTRATION_CACHE_SECONDS = 15.0
+# 저장(_save_aircraft_registrations)은 캐시를 바로 갱신하므로, 다시 읽는 간격은 길게 둔다(Supabase 전송량 절약).
+_REGISTRATION_CACHE_SECONDS = 300.0
 _registration_cache: Dict[str, Any] = {"records": None, "expires": 0.0}
 
 

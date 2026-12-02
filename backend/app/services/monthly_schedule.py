@@ -13,9 +13,15 @@ from typing import Any, Dict, List, Optional, Tuple
 import json
 import os
 import re
+import time
 import urllib.parse
 
-from app.services.flight_common import _now_kst, _now_kst_iso, _supabase_request, _supabase_usage_enabled
+from app.services.flight_common import (
+    _now_kst,
+    _now_kst_iso,
+    _supabase_request as _raw_supabase_request,
+    _supabase_usage_enabled,
+)
 
 MONTHLY_FILE = Path(os.getenv("MONTHLY_SCHEDULE_FILE", "/tmp/cargo_ops_monthly_schedule.json"))
 _FLIGHTS_PATH = "/rest/v1/monthly_schedule_flights"
@@ -28,6 +34,61 @@ API_REFRESH_DAYS_AHEAD = 3
 _last_api_refresh: Dict[str, Any] = {"at": None, "result": None}
 # 편별 조 지정 열(shift_override) 유무: Supabase 에서 읽은 행으로 판단한다(SQL 미실행이면 False).
 _SHIFT_COLUMN: Optional[bool] = None
+
+# ── 조회 캐시 (Supabase 전송량 절약) ─────────────────────────────────────
+# 월간 표 조회(GET /monthly-schedule)는 화면마다 반복되므로, 보관 기간 전체의 편·담당을 서버 메모리에 잠시 둔다.
+# 이 모듈을 거치는 저장·삭제(인천 API 반영 포함)가 있으면 바로 비운다. 서버는 uvicorn 프로세스 하나라서 메모리 캐시로 충분하다.
+_LIST_CACHE_SECONDS = 600.0
+_list_cache: Dict[str, Any] = {"key": None, "flights": None, "assignees": None, "expires": 0.0, "gen": 0}
+# 보관 기간 밖 기록 정리는 조회마다 하지 않고 이 간격으로만 한다(조회는 어차피 기간 안만 읽는다).
+_PURGE_INTERVAL_SECONDS = 3600.0
+_last_purge: Dict[str, float] = {"at": 0.0}
+# 편 저장·삭제(_upsert_rows/_delete_keys)는 캐시를 통째로 비우지 않고 바뀐 날짜만 다시 읽어 고친다.
+# (인천 API 반영은 바뀐 값이 없어도 반영 시각을 저장하므로, 통째로 비우면 몇 분마다 한 달치를 다시 읽게 된다)
+_cache_patch: Dict[str, bool] = {"active": False}
+
+
+def _invalidate_list_cache() -> None:
+    _list_cache.update({"key": None, "flights": None, "assignees": None, "expires": 0.0, "gen": _list_cache["gen"] + 1})
+
+
+def _supabase_request(
+    method: str,
+    path: str,
+    payload: Any = None,
+    extra_headers: Optional[Dict[str, str]] = None,
+) -> Any:
+    """Supabase 요청. 쓰기(GET 이외)를 하면 조회 캐시를 비운다(실패하면 언제나 비운다).
+    단, 편 저장·삭제 중에는 비우지 않고 끝난 뒤 바뀐 날짜만 다시 읽는다(_refresh_cached_dates)."""
+    write = str(method).upper() != "GET"
+    try:
+        result = _raw_supabase_request(method, path, payload, extra_headers)
+    except Exception:
+        if write:
+            _invalidate_list_cache()
+        raise
+    if write and not _cache_patch["active"]:
+        _invalidate_list_cache()
+    return result
+
+
+def _refresh_cached_dates(dates: Any) -> None:
+    """캐시에 있는 편 중 해당 날짜 범위만 Supabase 에서 다시 읽어 바꾼다(한 달치 대신 며칠치만 읽음)."""
+    _list_cache["gen"] += 1  # 이 사이에 시작된 조회가 옛 값을 캐시에 넣지 않게
+    cached = _list_cache["flights"]
+    dates = sorted(d for d in dates if d)
+    if cached is None or not dates:
+        return
+    low, high = dates[0], dates[-1]
+    try:
+        fresh = _list_flights(low, high)
+    except Exception:
+        _invalidate_list_cache()
+        return
+    kept = [r for r in cached if not (low <= r.get("flight_date", "") <= high)]
+    _list_cache["flights"] = sorted(
+        kept + fresh, key=lambda r: (str(r.get("skd_time") or ""), str(r.get("record_key") or ""))
+    )
 _SHIFT_OVERRIDE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\|[ACS]$")
 
 
@@ -172,6 +233,39 @@ def _purge_outside_window() -> None:
     _write_file(data)
 
 
+def _purge_outside_window_if_due() -> None:
+    """조회 화면용: 보관 기간 밖 기록 정리를 1시간에 한 번만 한다."""
+    now = time.monotonic()
+    if _last_purge["at"] and now - _last_purge["at"] < _PURGE_INTERVAL_SECONDS:
+        return
+    _last_purge["at"] = now
+    _purge_outside_window()
+
+
+def _filter_rows_by_date(rows: List[Dict[str, Any]], start: Optional[str], end: Optional[str]) -> List[Dict[str, Any]]:
+    return [r for r in rows if (not start or r.get("flight_date", "") >= start) and (not end or r.get("flight_date", "") <= end)]
+
+
+def _list_window_cached() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """보관 기간 전체의 편·담당 (조회 화면용, Supabase 일 때만 캐시)."""
+    if not _supabase_usage_enabled():
+        return _list_flights(), _list_assignees()
+    w_start, w_end, _ = _retention_window()
+    key = f"{w_start}|{w_end}"
+    cached_flights = _list_cache["flights"]
+    if _list_cache["key"] == key and cached_flights is not None and _list_cache["expires"] > time.monotonic():
+        return [dict(r) for r in cached_flights], [dict(r) for r in _list_cache["assignees"]]
+    gen = _list_cache["gen"]
+    flights = _list_flights()
+    assignees = _list_assignees()
+    # 읽는 사이에 저장이 있었으면(세대가 바뀜) 캐시에 넣지 않는다
+    if _list_cache["gen"] == gen:
+        _list_cache.update(
+            {"key": key, "flights": flights, "assignees": assignees, "expires": time.monotonic() + _LIST_CACHE_SECONDS}
+        )
+    return [dict(r) for r in flights], [dict(r) for r in assignees]
+
+
 def _note_shift_column(rows: List[Dict[str, Any]]) -> None:
     global _SHIFT_COLUMN
     if rows:
@@ -213,13 +307,18 @@ def _upsert_rows(rows: List[Dict[str, Any]]) -> None:
             rows = [{**r, "shift_override": r.get("shift_override", "")} for r in rows]
         else:
             rows = [{k: v for k, v in r.items() if k != "shift_override"} for r in rows]
-        for i in range(0, len(rows), 200):
-            _supabase_request(
-                "POST",
-                f"{_FLIGHTS_PATH}?on_conflict=record_key",
-                rows[i : i + 200],  # type: ignore[arg-type]
-                {"Prefer": "resolution=merge-duplicates,return=minimal"},
-            )
+        _cache_patch["active"] = True
+        try:
+            for i in range(0, len(rows), 200):
+                _supabase_request(
+                    "POST",
+                    f"{_FLIGHTS_PATH}?on_conflict=record_key",
+                    rows[i : i + 200],  # type: ignore[arg-type]
+                    {"Prefer": "resolution=merge-duplicates,return=minimal"},
+                )
+        finally:
+            _cache_patch["active"] = False
+        _refresh_cached_dates({str(r.get("flight_date") or "") for r in rows})
         return
     data = _read_file()
     for row in rows:
@@ -231,10 +330,22 @@ def _delete_keys(keys: List[str]) -> None:
     if not keys:
         return
     if _supabase_usage_enabled():
-        for i in range(0, len(keys), 100):
-            values = ",".join('"' + k.replace('"', "") + '"' for k in keys[i : i + 100])
-            encoded = urllib.parse.quote(f"in.({values})", safe="")
-            _supabase_request("DELETE", f"{_FLIGHTS_PATH}?record_key={encoded}")
+        key_set = set(keys)
+        cached_hits = [r for r in (_list_cache["flights"] or []) if r.get("record_key") in key_set]
+        found_keys = {r.get("record_key") for r in cached_hits}
+        dates = {str(r.get("flight_date") or "") for r in cached_hits}
+        _cache_patch["active"] = True
+        try:
+            for i in range(0, len(keys), 100):
+                values = ",".join('"' + k.replace('"', "") + '"' for k in keys[i : i + 100])
+                encoded = urllib.parse.quote(f"in.({values})", safe="")
+                _supabase_request("DELETE", f"{_FLIGHTS_PATH}?record_key={encoded}")
+        finally:
+            _cache_patch["active"] = False
+        if _list_cache["flights"] is not None and found_keys != key_set:
+            _invalidate_list_cache()  # 캐시에 없던 편을 지웠으면 날짜를 모르므로 통째로 비운다
+        else:
+            _refresh_cached_dates(dates)
         return
     data = _read_file()
     for key in keys:

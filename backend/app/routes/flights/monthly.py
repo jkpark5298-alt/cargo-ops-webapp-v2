@@ -20,11 +20,14 @@ from app.services.monthly_schedule import (
     _assignee_to_client,
     _delete_monthly_flight,
     _last_api_refresh_iso,
+    _filter_rows_by_date,
     _list_assignees,
     _list_flights,
+    _list_window_cached,
     _maybe_refresh_monthly_api,
     _monthly_title,
     _purge_outside_window,
+    _purge_outside_window_if_due,
     _retention_window,
     _save_assignees,
     _save_monthly_flights,
@@ -122,15 +125,17 @@ async def get_monthly_schedule(
     window_start, window_end, month_last = _retention_window()
     refresh_result = None
     try:
-        _purge_outside_window()
+        _purge_outside_window_if_due()
         if refresh:
             # 화면을 열 때 오늘~3일 뒤 편을 인천 API 최신값으로 갱신(3분 안에 다시 열면 생략).
             # force(새로고침 버튼)면 간격과 관계없이 바로 다시 조회한다.
             refresh_result = await _maybe_refresh_monthly_api(0 if force else 3)
-        flights = _list_flights(start, end)
-        assignees = _list_assignees(start, end)
-        # 짝 점검은 연결할 행이 모두 필요하므로 일부 기간만 요청했으면 전체 기간으로 계산한다
-        checks = _api_checks(flights if start is None and end is None else _list_flights())
+        # 보관 기간 전체를 캐시에서 한 번만 읽고(저장·API 반영 때 캐시가 비워짐) 요청한 기간만 걸러 낸다.
+        all_flights, all_assignees = _list_window_cached()
+        flights = _filter_rows_by_date(all_flights, start, end)
+        assignees = _filter_rows_by_date(all_assignees, start, end)
+        # 짝 점검은 연결할 행이 모두 필요하므로 전체 기간으로 계산한다
+        checks = _api_checks(all_flights)
     except RuntimeError as exc:
         raise _storage_error(exc) from exc
     except Exception as exc:  # Supabase 통신 오류 등

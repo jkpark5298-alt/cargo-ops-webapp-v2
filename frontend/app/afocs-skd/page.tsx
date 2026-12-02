@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { MonthlySkdInputPanel } from "../components/MonthlySkdInputPanel";
 import {
   SHIFTS,
@@ -85,7 +85,9 @@ export default function MonthlyScheduledFlightPage() {
     });
   };
 
+  const lastLoadAtRef = useRef(0);
   const load = useCallback(async (refresh: boolean, force = false) => {
+    lastLoadAtRef.current = Date.now();
     setLoading(true);
     try {
       const json = await fetchMonthlySchedule(refresh, force);
@@ -99,10 +101,18 @@ export default function MonthlyScheduledFlightPage() {
   }, []);
 
   useEffect(() => {
+    // 볼 때만 읽는다: 화면을 열 때, 새로고침 버튼, 다른 앱·탭에 5분 넘게 있다가 돌아왔을 때.
+    // (예전: 5분마다 반복, 숨겨진 탭에서도)
     void load(true);
-    // 화면을 열어 둔 동안 5분마다 다시 읽는다(인천 API 갱신은 서버가 3분 간격으로만 수행, 새로고침 버튼은 즉시 갱신)
-    const timer = window.setInterval(() => void load(true), 5 * 60_000);
-    return () => window.clearInterval(timer);
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastLoadAtRef.current > 5 * 60_000) void load(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible); // PC: 다른 창에서 돌아올 때
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   }, [load]);
 
   // 유형 1: 오늘·내일·모레 (새벽 S조 시간대에는 전날 S조도 선택 가능)

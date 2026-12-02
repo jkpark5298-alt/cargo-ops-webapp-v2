@@ -75,6 +75,27 @@ def _save_daily_report_text_to_supabase(report: Dict[str, Any]) -> Dict[str, Any
     return _daily_report_text_from_supabase_row(row)
 
 
+def _load_daily_report_text_stamp(work_date: str) -> Optional[str]:
+    """저장본의 저장 시각만 읽는다(사진이 든 images 열은 읽지 않음). 저장본이 없으면 None.
+
+    자동 동기화는 대부분 "바뀐 것 없음"이므로, 먼저 이것으로 비교해 Supabase 전송량을 아낀다."""
+    if not _supabase_usage_enabled():
+        raise RuntimeError("Supabase storage is not configured.")
+
+    query = urllib.parse.urlencode(
+        {
+            "work_date": f"eq.{_normalize_daily_report_text_date(work_date)}",
+            "select": "created_at,updated_at",
+            "limit": "1",
+        }
+    )
+    rows = _supabase_request("GET", f"/rest/v1/daily_report_texts?{query}")
+    if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
+        return None
+    row = rows[0]
+    return str(row.get("updated_at") or row.get("created_at") or "")
+
+
 def _load_daily_report_text_from_supabase(work_date: str) -> Optional[Dict[str, Any]]:
     if not _supabase_usage_enabled():
         raise RuntimeError("Supabase storage is not configured.")

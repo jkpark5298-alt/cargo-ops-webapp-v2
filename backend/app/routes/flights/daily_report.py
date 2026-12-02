@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional
 from app.routes.flights.models import DailyReportTextSaveRequest
 from app.services.daily_report_store import (
     _load_daily_report_text_from_supabase,
+    _load_daily_report_text_stamp,
     _normalize_daily_report_text_date,
     _save_daily_report_text_to_supabase,
 )
@@ -21,6 +22,12 @@ async def get_daily_report_text(workDate: str, since: Optional[str] = None) -> D
     work_date = _normalize_daily_report_text_date(workDate)
 
     try:
+        # 먼저 저장 시각만 확인한다. 브라우저가 가진 것과 같으면 사진이 든 본문을 Supabase 에서 읽지 않는다.
+        # (예전에는 본문을 다 읽은 뒤 비교해서, 브라우저로 보내는 양만 줄고 Supabase 전송량은 그대로였다)
+        if since:
+            stamp = _load_daily_report_text_stamp(work_date)
+            if stamp and stamp == since:
+                return {"success": True, "configured": _supabase_usage_enabled(), "unchanged": True, "report": None}
         report = _load_daily_report_text_from_supabase(work_date)
     except Exception as exc:
         return {

@@ -646,13 +646,9 @@ async def _auto_push_loop() -> None:
             except Exception:
                 pass
 
-        # Monthly Scheduled Flight: 오늘~3일 뒤 편의 변경시각·상태·게이트를 10분마다 인천 API 로 갱신
-        try:
-            from app.services.monthly_schedule import _maybe_refresh_monthly_api
-
-            await _maybe_refresh_monthly_api(10)
-        except Exception:
-            pass
+        # Monthly Scheduled Flight 는 보기 전용 데이터라 서버가 혼자 갱신하지 않는다.
+        # 화면을 열 때(GET /monthly-schedule?refresh=true, 3분 간격 제한)와 새로고침 버튼으로만 인천 API 를 반영한다.
+        # (예전: 아무도 보지 않아도 10분마다 갱신 → Supabase 읽기·쓰기와 인천 API 호출이 계속 발생)
 
         await asyncio.sleep(60)
 
