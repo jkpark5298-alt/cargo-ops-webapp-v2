@@ -129,6 +129,10 @@ def _append_notification_history(
                 or ["운항 정보 변경"]
             )
 
+        # 시간·상태 변경과 함께 게이트가 바뀌었으면 게이트 줄도 같이 보여 준다(게이트만 바뀐 경우는 위에서 이미 추가됨).
+        if gate_change_line and gate_change_line not in description_lines:
+            description_lines.append(gate_change_line)
+
         description_lines.append(f"발생 {_format_history_checked_time(checked_at)} KST")
 
         new_items.append(

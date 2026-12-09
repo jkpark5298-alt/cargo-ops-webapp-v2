@@ -33,6 +33,8 @@ export type FlightRow = {
   /** 매뉴얼(또는 엑셀)로 등록번호를 바꾼 편 — 편명 뒤에 * 표시 */
   registrationNoEdited?: boolean;
   flightNoEdited?: boolean;
+  /** '조회 제외 해제'에서 직접 포함시킨 편 — 도착·결항 확정이어도 Schedule Flight 추가·API 재조회 대상이 된다 */
+  refreshExcludeReleased?: boolean;
 };
 
 export type MonitorRoom = {

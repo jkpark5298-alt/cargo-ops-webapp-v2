@@ -150,14 +150,28 @@ export function isFinalCompletedFlightStatus(status: string) {
 }
 
 /** 편명 색: 인천 출발=빨강, 인천 도착=파랑, 그 외=회백색 */
+/** 게이트 번호 배지 색: 편명 색(인천 출발 빨강·도착 파랑)과 대비되는 색으로 눈에 잘 띄게 한다 */
+export function getGateBadgeStyle(dep?: string, arr?: string): { color: string; background: string; border: string } {
+  const flightColor = getFlightNoColor(dep, arr);
+  if (flightColor === "#ff5c5c") {
+    // 빨간 편명 → 청록(시안) 게이트
+    return { color: "#67e8f9", background: "rgba(34, 211, 238, 0.16)", border: "1px solid rgba(103, 232, 249, 0.55)" };
+  }
+  if (flightColor === "#4da3ff") {
+    // 파란 편명 → 노란(앰버) 게이트
+    return { color: "#fde047", background: "rgba(250, 204, 21, 0.16)", border: "1px solid rgba(253, 224, 71, 0.55)" };
+  }
+  return { color: "#bfdbfe", background: "rgba(191, 219, 254, 0.12)", border: "1px solid rgba(191, 219, 254, 0.24)" };
+}
+
 export function getFlightNoColor(dep?: string, arr?: string): string {
   const d = String(dep || "").trim().toUpperCase();
   const a = String(arr || "").trim().toUpperCase();
   if (d === "ICN" || d === "RKSI") {
-    return "#ef4444"; // 빨간색 (인천출발)
+    return "#ff5c5c"; // 밝은 빨간색 (인천출발, 어두운 배경에서도 선명)
   }
   if (a === "ICN" || a === "RKSI") {
-    return "#3b82f6"; // 파란색 (인천도착)
+    return "#4da3ff"; // 밝은 파란색 (인천도착, 어두운 배경에서도 선명)
   }
   return "#e2e8f0"; // 기본 색상 (회백색)
 }

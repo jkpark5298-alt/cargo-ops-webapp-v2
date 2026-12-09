@@ -117,7 +117,7 @@ export function useFlightLookup({
       if (activeFlights.length === 0) {
         nextRows = room.rows || [];
         if (excludedCount > 0) {
-          setError("모든 Schedule Flight가 API remark 기준으로 도착 또는 결항 확정되어 재조회 대상에서 제외되었습니다. 화면에는 기존 결과를 유지합니다.");
+          setError("모든 Schedule Flight가 도착·결항 확정되어 재조회 대상에서 제외되었습니다. 화면에는 기존 결과를 유지합니다.");
         }
       } else {
         const res = await fetch(`${BACKEND_URL}/flights/`, {

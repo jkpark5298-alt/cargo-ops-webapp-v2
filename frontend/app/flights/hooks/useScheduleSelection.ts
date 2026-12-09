@@ -16,6 +16,7 @@ import {
 import {
   applyInlineHlDraftsToRows,
   clearFlightAlertBaselineAndHistory,
+  getAutoRefreshExcludeReason,
   getFlightDisplay,
   getSelectionKey,
   isFinalCompletedRow,
@@ -97,6 +98,29 @@ export function useScheduleSelection({
         [key]: nextSelected,
       };
     });
+  };
+
+  // '조회 제외 해제': 도착·결항 확정으로 자동 제외된 편을 직접 포함시킨다(다시 누르면 제외로 되돌림).
+  // 포함시키면 Schedule Flight 선택과 API 재조회 대상이 된다.
+  const handleToggleExcludeRelease = (row: FlightRow, idx: number) => {
+    if (!getAutoRefreshExcludeReason(row)) return;
+
+    const key = getSelectionKey(row, idx);
+    const nextReleased = !row.refreshExcludeReleased;
+
+    setRows(
+      rows.map((item, i) =>
+        i === idx ? { ...item, refreshExcludeReleased: nextReleased ? true : undefined } : item,
+      ),
+    );
+
+    if (nextReleased) {
+      setSelectedScheduleKeys((prev) => ({ ...prev, [key]: true }));
+      setSelectedScheduleOrder((prevOrder) => (prevOrder.includes(key) ? prevOrder : [...prevOrder, key]));
+    } else {
+      setSelectedScheduleKeys((prev) => ({ ...prev, [key]: false }));
+      setSelectedScheduleOrder((prevOrder) => prevOrder.filter((itemKey) => itemKey !== key));
+    }
   };
 
   const handleDeleteSelectedFlightsFromSchedule = async () => {
@@ -374,6 +398,7 @@ export function useScheduleSelection({
     getMissingInputFlights,
     handleDeleteSelectedFlightsFromSchedule,
     handleSaveSelectedSchedule,
+    handleToggleExcludeRelease,
     handleToggleScheduleSelection,
     mergeFlightsInput,
     mergeScheduleRowsByFlight,

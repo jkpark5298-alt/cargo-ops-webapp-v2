@@ -26,6 +26,7 @@ os.environ["INCHEON_API_SERVICE_KEY"] = "dummy"
 from app.services import schedule_monitor as monitor  # noqa: E402
 from app.services.notification_store import _read_notification_history  # noqa: E402
 from app.services.schedule_store import _write_latest_schedule  # noqa: E402
+from app.services.schedule_store import _read_latest_schedule as _read_latest_schedule_for_gate  # noqa: E402
 
 passed = 0
 
@@ -88,6 +89,8 @@ print("   감지:", sorted(changed), "/ 확인한 편:", result["checked"])
 
 check("지연 감지: KJ932", "KJ932" in changed, result["changes"])
 check("게이트 변경 감지: KJ987", "KJ987" in changed, result["changes"])
+_saved_gate = {r["flightId"]: r for r in (_read_latest_schedule_for_gate() or {}).get("rows", [])}
+check("게이트 변경이 서버 저장본(=초기화면이 읽는 값)에 반영: KJ987 621 → 624", _saved_gate.get("KJ987", {}).get("gatenumber") == "624", _saved_gate.get("KJ987", {}).get("gatenumber"))
 check("결항 감지: KJ926", "KJ926" in changed, result["changes"])
 check("변동 없는 편은 알림 없음: KJ977", "KJ977" not in changed, result["changes"])
 check("알림 이력에 기록됨", len(_read_notification_history()) >= 1, _read_notification_history())
@@ -164,5 +167,43 @@ check("파서: 결항편은 상태를 추정하지 않음", _api._rows_from_item
 check("파서: 출발편 remark 없고 시각만 지나면 출발 지연(출발 아님)", _api._rows_from_items(_items(""), "departure")[0]["status"] == "출발 지연")
 check("파서: 출발편 remark 출발이면 출발", _api._rows_from_items(_items("출발"), "departure")[0]["status"] == "출발" and _api._rows_from_items(_items("출발"), "departure")[0]["statusInferred"] is False)
 monitor._now_kst = _real_now
+
+# ── '조회 제외 해제'로 직접 포함시킨 편(refreshExcludeReleased)은 도착 확정이어도 서버 자동 확인 대상 ──────────
+from app.services.schedule_store import _read_latest_schedule  # noqa: E402
+
+requested = []
+
+
+async def recording_get_flight_data(flight_no, start_date, end_date):
+    requested.append(flight_no)
+    return [dict(BASE[flight_no])] if flight_no in BASE else []
+
+
+monitor.get_flight_data = recording_get_flight_data
+
+
+def _arrived_room(released):
+    rows = []
+    for r in BASE.values():
+        nr = dict(r)
+        if nr["flightId"] == "KJ977":
+            nr["remark"] = "도착"
+            if released:
+                nr["refreshExcludeReleased"] = True
+        rows.append(nr)
+    return {**ROOM, "rows": rows}
+
+
+_write_latest_schedule(_arrived_room(False))
+excluded_result = asyncio.run(monitor._run_schedule_change_check(push_on_change=False))
+check("도착 확정 편(KJ977)은 API 재조회 대상에서 빠짐", "KJ977" not in requested and "KJ932" in requested, requested)
+check("제외된 편이 excludedFlights 로 보고됨", excluded_result["excludedFlights"] == ["KJ977"], excluded_result)
+
+requested.clear()
+_write_latest_schedule(_arrived_room(True))
+released_result = asyncio.run(monitor._run_schedule_change_check(push_on_change=False))
+check("제외 해제한 편(KJ977)은 도착 확정이어도 재조회 대상에 포함", "KJ977" in requested, requested)
+check("제외 해제한 편은 excludedFlights 에 없음", "KJ977" not in released_result["excludedFlights"], released_result)
+check("판정 함수: 해제 표시가 있으면 제외 아님", monitor._is_refresh_excluded({"remark": "도착"}) is True and monitor._is_refresh_excluded({"remark": "도착", "refreshExcludeReleased": True}) is False)
 
 print(f"\n{passed}개 통과")

@@ -1,7 +1,7 @@
 "use client";
 
 import { normalizeSummaryFlightKey } from "../../../lib/schedule-order";
-import { getFlightNoColor } from "../../../lib/flight-status";
+import { getFlightNoColor, getGateBadgeStyle } from "../../../lib/flight-status";
 import {
   formatAlertTitle,
   formatHistoryTime,
@@ -101,13 +101,11 @@ export function FlightItemCard({
                   <span
                     style={{
                       marginLeft: 8,
-                      color: "#bfdbfe",
+                      ...getGateBadgeStyle(item.departureCode, item.arrivalCode),
                       fontSize: 15,
                       fontWeight: 900,
-                      background: "rgba(191, 219, 254, 0.12)",
                       padding: "2px 6px",
                       borderRadius: 6,
-                      border: "1px solid rgba(191, 219, 254, 0.24)",
                       display: "inline-block",
                     }}
                   >

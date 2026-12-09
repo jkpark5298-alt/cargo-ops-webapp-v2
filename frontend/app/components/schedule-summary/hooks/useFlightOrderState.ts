@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import {
   getScheduleFlightOrderStorageKey,
   loadScheduleFlightOrder,
+  loadScheduleSortMode,
   normalizeSummaryFlightKey,
   saveScheduleFlightOrder,
+  saveScheduleSortMode,
 } from "../../../lib/schedule-order";
 import { isFinalCompletedFlightStatus } from "../../../lib/flight-status";
 import { sortFlightItemsByMode } from "../helpers";
@@ -33,6 +35,11 @@ export function useFlightOrderState({
     setPendingDeleteFlight("");
   }, [orderStorageKey]);
 
+  // S/A 정렬 선택은 해제하기 전까지 유지합니다(새로고침·화면 이동 후에도). 서버 렌더와 맞추려고 마운트 뒤에 읽습니다.
+  useEffect(() => {
+    setSortMode(loadScheduleSortMode());
+  }, []);
+
   const items = useMemo(
     () => sortFlightItemsByMode(baseItems, sortMode, manualOrder),
     [baseItems, sortMode, manualOrder],
@@ -51,7 +58,10 @@ export function useFlightOrderState({
   const canDragReorder = sortMode === "manual";
 
   const handleSortModeChange = (mode: "schedule" | "afocs") => {
-    setSortMode((prev) => (prev === mode ? "manual" : mode));
+    // 같은 버튼을 한 번 더 누르면 해제(직접 정렬로 복귀), 다른 버튼을 누르면 그 정렬로 바뀝니다.
+    const next: FlightSortMode = sortMode === mode ? "manual" : mode;
+    setSortMode(next);
+    saveScheduleSortMode(next);
     setDraggingIndex(null);
   };
 

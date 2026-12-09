@@ -18,7 +18,7 @@ const compile = (rel) => {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, js);
 };
-["lib/flight-types", "lib/flight-keys", "lib/flight-status", "lib/aircraft-registration", "lib/schedule-store", "lib/api-config", "lib/afocs-skd", "lib/csm-checklist", "lib/monthly-schedule", "lib/departure-times", "lib/flight-status", "lib/flight-alerts", "home/helpers", "home/constants", "home/types",
+["lib/schedule-order", "lib/flight-types", "lib/flight-keys", "lib/flight-status", "lib/aircraft-registration", "lib/schedule-store", "lib/api-config", "lib/afocs-skd", "lib/csm-checklist", "lib/monthly-schedule", "lib/departure-times", "lib/flight-status", "lib/flight-alerts", "home/helpers", "home/constants", "home/types",
   "flights/lib/helpers", "flights/lib/types", "flights/lib/constants"].forEach(compile);
 
 // 브라우저 환경 흉내
@@ -214,6 +214,45 @@ test("엑셀 업로드 점검: 문제가 없으면 빈 문자열, 한 줄 요약
   const noDate = [xl("KJ600", "", "ICN", "HKG", "HL7000", "10:00"), ...many.slice(0, 2)];
   const t2 = helpers.formatExcelUploadReport(helpers.buildExcelUploadReport(noDate, rows, []));
   assert.ok(t2.includes("그중 2건 기록에 저장됨"), t2);
+});
+
+/* ───────── 정렬(S/A) 선택 유지 · 조회 제외 ───────── */
+const scheduleOrder = require(path.join(outDir, "app/lib/schedule-order.js"));
+test("정렬 S/A 선택은 해제하기 전까지 저장되고 다시 열어도 복원된다", () => {
+  delete store[scheduleOrder.SCHEDULE_SORT_MODE_STORAGE_KEY];
+  assert.strictEqual(scheduleOrder.loadScheduleSortMode(), "manual", "저장값이 없으면 직접 정렬");
+  scheduleOrder.saveScheduleSortMode("schedule");
+  assert.strictEqual(scheduleOrder.loadScheduleSortMode(), "schedule", "S 선택 유지");
+  scheduleOrder.saveScheduleSortMode("afocs");
+  assert.strictEqual(scheduleOrder.loadScheduleSortMode(), "afocs", "A 로 바꾸면 A 유지");
+  scheduleOrder.saveScheduleSortMode("manual");
+  assert.strictEqual(scheduleOrder.loadScheduleSortMode(), "manual", "한 번 더 눌러 해제하면 저장값도 지워짐");
+  assert.ok(!(scheduleOrder.SCHEDULE_SORT_MODE_STORAGE_KEY in store));
+  store[scheduleOrder.SCHEDULE_SORT_MODE_STORAGE_KEY] = "엉뚱한값";
+  assert.strictEqual(scheduleOrder.loadScheduleSortMode(), "manual", "알 수 없는 값은 무시");
+  delete store[scheduleOrder.SCHEDULE_SORT_MODE_STORAGE_KEY];
+});
+test("조회 제외: 결항·도착 확정은 제외, '조회 제외 해제'로 직접 포함시킨 편은 포함", () => {
+  const plain = row("KJ932", "HAN", "ICN", "202611061420");
+  assert.strictEqual(helpers.getRefreshExcludeReason(plain), "");
+  assert.strictEqual(helpers.isFinalCompletedRow(plain), false);
+  const arrived = { ...plain, remark: "도착" };
+  assert.strictEqual(helpers.getAutoRefreshExcludeReason(arrived), "도착 확정");
+  assert.strictEqual(helpers.getRefreshExcludeReason(arrived), "도착 확정");
+  assert.strictEqual(helpers.isFinalCompletedRow(arrived), true);
+  assert.strictEqual(helpers.getAutoRefreshExcludeReason({ ...plain, canceled: true }), "결항 확정");
+  const released = { ...arrived, refreshExcludeReleased: true };
+  assert.strictEqual(helpers.getAutoRefreshExcludeReason(released), "도착 확정", "자동 판정 자체는 그대로(해제 버튼 대상)");
+  assert.strictEqual(helpers.getRefreshExcludeReason(released), "", "해제한 편은 제외 사유 없음");
+  assert.strictEqual(helpers.isFinalCompletedRow(released), false, "해제한 편은 선택·재조회 가능");
+  // 재조회 대상 편명: 도착 확정은 빠지고, 해제한 편은 들어간다
+  const other = row("KJ987", "ICN", "PVG", "202611061435");
+  assert.deepStrictEqual(helpers.getActiveRefreshFlights({ flightsInput: "KJ932, KJ987", rows: [arrived, other] }), ["KJ987"]);
+  assert.deepStrictEqual(helpers.getActiveRefreshFlights({ flightsInput: "KJ932, KJ987", rows: [released, other] }), ["KJ932", "KJ987"]);
+  // API 재조회 결과(비고가 여전히 도착)에도 해제 표시가 이어져 다시 제외되지 않는다
+  const merged = helpers.mergeRowsKeepFinal([released], [{ ...arrived, refreshExcludeReleased: undefined }]);
+  assert.strictEqual(merged.length, 1);
+  assert.strictEqual(helpers.isFinalCompletedRow(merged[0]), false, "재조회 후에도 해제 유지");
 });
 
 /* ───────── 서버 기록과 브라우저 기록 동기화 ───────── */

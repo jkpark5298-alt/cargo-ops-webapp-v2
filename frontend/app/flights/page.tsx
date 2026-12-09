@@ -98,6 +98,8 @@ export default function FlightsPage() {
   }, [registrationStartDateTime, registrationEndDateTime]);
 
   const alertCounts = useMemo(() => getAlertCounts(rows), [rows]);
+  // '조회 제외 수정'을 누른 동안만 표에 조회 제외 체크칸이 보이고 바꿀 수 있다
+  const [excludeEditMode, setExcludeEditMode] = useState(false);
 
   useEffect(() => {
     const defaultStart = getDefaultStartDateTime();
@@ -453,6 +455,7 @@ export default function FlightsPage() {
     getMissingInputFlights,
     handleDeleteSelectedFlightsFromSchedule,
     handleSaveSelectedSchedule,
+    handleToggleExcludeRelease,
     handleToggleScheduleSelection,
     mergeFlightsInput,
     mergeScheduleRowsByFlight,
@@ -599,7 +602,7 @@ export default function FlightsPage() {
 
         {<RegistrationPanel fetchRegistrationFlights={fetchRegistrationFlights} fetchRegistrationKjAll={fetchRegistrationKjAll} flightMode={flightMode} handleFlightsInputChange={handleFlightsInputChange} handleRegistrationEndDateChange={handleRegistrationEndDateChange} handleRegistrationEndTimeChange={handleRegistrationEndTimeChange} handleRegistrationStartDateChange={handleRegistrationStartDateChange} handleRegistrationStartTimeChange={handleRegistrationStartTimeChange} input={input} loading={loading} openAfocsSkd={openAfocsSkd} queryMode={queryMode} registrationEndDateTime={registrationEndDateTime} registrationRangeText={registrationRangeText} registrationStartDateTime={registrationStartDateTime} router={router} setInput={setInput} setQueryMode={setQueryMode} />}
 
-        {<QueryPanel clearSelectedScheduleFlight={clearSelectedScheduleFlight} currentRangeText={currentRangeText} endDateTime={endDateTime} fetchAllKjFlights={fetchAllKjFlights} fetchFlights={fetchFlights} fixed={fixed} flightMode={flightMode} handleClearAllScheduleRows={handleClearAllScheduleRows} handleEndDateChange={handleEndDateChange} handleEndTimeChange={handleEndTimeChange} handleFlightsInputChange={handleFlightsInputChange} handleSaveSelectedSchedule={handleSaveSelectedSchedule} handleSelectAllScheduleRows={handleSelectAllScheduleRows} handleSelectSlot={handleSelectSlot} handleStartDateChange={handleStartDateChange} handleStartTimeChange={handleStartTimeChange} input={input} isSelectedFixedRoom={isSelectedFixedRoom} loading={loading} queryMode={queryMode} router={router} rows={rows} scheduleSlots={scheduleSlots} selectedScheduleRows={selectedScheduleRows} selectedSlotKey={selectedSlotKey} startDateTime={startDateTime} switchToKjAllMode={switchToKjAllMode} switchToManualMode={switchToManualMode} syncFixedRoomFlightsInput={syncFixedRoomFlightsInput} />}
+        {<QueryPanel excludeEditMode={excludeEditMode} onToggleExcludeEditMode={() => setExcludeEditMode((prev) => !prev)} clearSelectedScheduleFlight={clearSelectedScheduleFlight} currentRangeText={currentRangeText} endDateTime={endDateTime} fetchAllKjFlights={fetchAllKjFlights} fetchFlights={fetchFlights} fixed={fixed} flightMode={flightMode} handleClearAllScheduleRows={handleClearAllScheduleRows} handleEndDateChange={handleEndDateChange} handleEndTimeChange={handleEndTimeChange} handleFlightsInputChange={handleFlightsInputChange} handleSaveSelectedSchedule={handleSaveSelectedSchedule} handleSelectAllScheduleRows={handleSelectAllScheduleRows} handleSelectSlot={handleSelectSlot} handleStartDateChange={handleStartDateChange} handleStartTimeChange={handleStartTimeChange} input={input} isSelectedFixedRoom={isSelectedFixedRoom} loading={loading} queryMode={queryMode} router={router} rows={rows} scheduleSlots={scheduleSlots} selectedScheduleRows={selectedScheduleRows} selectedSlotKey={selectedSlotKey} startDateTime={startDateTime} switchToKjAllMode={switchToKjAllMode} switchToManualMode={switchToManualMode} syncFixedRoomFlightsInput={syncFixedRoomFlightsInput} />}
 
         {lastFetchedAt && (
           <div style={{ marginTop: 6, color: "#9fb3c8", fontSize: 13 }}>
@@ -718,7 +721,7 @@ export default function FlightsPage() {
           </div>
         )}
 
-        {<QueryResultsTable fixed={fixed} flightMode={flightMode} handleHlInlineDraftChange={handleHlInlineDraftChange} handleToggleScheduleSelection={handleToggleScheduleSelection} hlInlineDrafts={hlInlineDrafts} hlNumberMap={hlNumberMap} rows={rows} selectedScheduleKeys={selectedScheduleKeys} />}
+        {<QueryResultsTable excludeEditMode={excludeEditMode} onToggleExcludeRelease={handleToggleExcludeRelease} fixed={fixed} flightMode={flightMode} handleHlInlineDraftChange={handleHlInlineDraftChange} handleToggleScheduleSelection={handleToggleScheduleSelection} hlInlineDrafts={hlInlineDrafts} hlNumberMap={hlNumberMap} rows={rows} selectedScheduleKeys={selectedScheduleKeys} />}
 
         {((flightMode === "edit" && fixed) || (flightMode === "registration" && rows.length > 0)) && (
           <FixedResultsTable

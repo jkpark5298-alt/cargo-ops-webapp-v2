@@ -19,6 +19,9 @@ export type QueryPanelProps = {
   clearSelectedScheduleFlight: () => Promise<void>;
   currentRangeText: string;
   endDateTime: string;
+  /** '조회 제외 해제' 켜짐 여부와 켜고 끄는 함수 */
+  excludeEditMode?: boolean;
+  onToggleExcludeEditMode?: () => void;
   fetchAllKjFlights: () => Promise<void>;
   fetchFlights: (flightArg?: string | undefined) => Promise<void>;
   fixed: boolean;
@@ -52,6 +55,8 @@ export function QueryPanel({
   clearSelectedScheduleFlight,
   currentRangeText,
   endDateTime,
+  excludeEditMode = false,
+  onToggleExcludeEditMode,
   fetchAllKjFlights,
   fetchFlights,
   fixed,
@@ -281,6 +286,21 @@ export function QueryPanel({
                   <button type="button" onClick={handleClearAllScheduleRows} style={modeBtn}>
                     전체 해제
                   </button>
+                  {onToggleExcludeEditMode ? (
+                    <button
+                      type="button"
+                      onClick={onToggleExcludeEditMode}
+                      aria-pressed={excludeEditMode}
+                      title="켜면 도착·결항 확정으로 조회 제외된 편에 '제외 해제' 체크칸이 나타납니다. 체크한 편은 Schedule Flight 추가와 API 재조회에 포함됩니다."
+                      style={
+                        excludeEditMode
+                          ? { ...modeBtn, border: "1px solid #f59e0b", color: "#fbbf24", background: "rgba(245, 158, 11, 0.15)" }
+                          : modeBtn
+                      }
+                    >
+                      {excludeEditMode ? "조회 제외 해제 ON" : "조회 제외 해제"}
+                    </button>
+                  ) : null}
                 </>
               )}
 

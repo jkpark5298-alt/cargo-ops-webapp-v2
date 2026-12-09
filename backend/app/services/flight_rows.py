@@ -199,6 +199,10 @@ def _get_flight_key(row: Dict[str, Any]) -> str:
 
 
 def _get_refresh_exclude_reason(row: Dict[str, Any]) -> str:
+    # 편명 조회 화면의 '조회 제외 해제'로 직접 포함시킨 편은 도착·결항 확정이어도 제외하지 않는다.
+    if row.get("refreshExcludeReleased"):
+        return ""
+
     remark_text = str(row.get("remark") or "").strip().upper()
 
     if row.get("canceled") or "결항" in remark_text or "CANCEL" in remark_text:

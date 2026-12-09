@@ -91,6 +91,11 @@ export function buildAlertDescriptionLines(value?: string, checkedAt?: string): 
     lines.push({ text: buildAlertMetaLine(expectedText, occurredText) });
   }
 
+  // 시간·상태 변경과 함께 게이트가 바뀐 경우에도 게이트 줄을 보여 준다.
+  if (gateChange && (statusChange || timeChange)) {
+    lines.splice(1, 0, { text: `게이트 ${gateChange}`, highlight: true });
+  }
+
   const uniqueLines = lines.filter((line) => Boolean(line.text.trim()));
   return uniqueLines.length > 0 ? uniqueLines : [{ text: "운항 정보 변경" }];
 }

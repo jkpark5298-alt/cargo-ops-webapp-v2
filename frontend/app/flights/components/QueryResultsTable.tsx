@@ -3,6 +3,7 @@
 import { getComputedFlightStatus, getFlightNoColor } from "../../lib/flight-status";
 import {
   formatFlightDisplayWithMarker,
+  getAutoRefreshExcludeReason,
   getEditableHlValue,
   getFlightKeyFromRow,
   getRefreshExcludeReason,
@@ -16,6 +17,9 @@ import { tdStyle, thStyle } from "../styles";
 import { HlRegistrationInput } from "./HlRegistrationInput";
 
 export type QueryResultsTableProps = {
+  /** '조회 제외 해제' 켜짐: 자동 제외된 편마다 포함 체크칸을 보여 준다 */
+  excludeEditMode?: boolean;
+  onToggleExcludeRelease?: (row: import("../../lib/flight-types").FlightRow, idx: number) => void;
   fixed: boolean;
   flightMode: import("../lib/schedule-slots").FlightMode;
   handleHlInlineDraftChange: (flight: string, value: string) => void;
@@ -28,6 +32,8 @@ export type QueryResultsTableProps = {
 
 /** 편명 조회 결과 표 */
 export function QueryResultsTable({
+  excludeEditMode = false,
+  onToggleExcludeRelease,
   fixed,
   flightMode,
   handleHlInlineDraftChange,
@@ -53,6 +59,7 @@ export function QueryResultsTable({
               <thead>
                 <tr style={{ background: "#18263f" }}>
                   <th style={thStyle}>선택</th>
+                  {excludeEditMode ? <th style={thStyle}>제외 해제</th> : null}
                   <th style={thStyle}>현황</th>
                   <th style={thStyle}>편명</th>
                   <th style={thStyle}>등록기호</th>
@@ -71,7 +78,7 @@ export function QueryResultsTable({
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td style={tdStyle} colSpan={14}>
+                    <td style={tdStyle} colSpan={excludeEditMode ? 15 : 14}>
                       조회 결과가 없습니다.
                     </td>
                   </tr>
@@ -98,7 +105,7 @@ export function QueryResultsTable({
                             gap: 6,
                             cursor: finalCompleted ? "not-allowed" : "pointer",
                           }}
-                          title={finalCompleted ? `${getRefreshExcludeReason(r)}으로 API 재조회 제외` : "Schedule Flight 추가 선택"}
+                          title={finalCompleted ? `${getRefreshExcludeReason(r)}: API 재조회 제외` : "Schedule Flight 추가 선택"}
                         >
                           <input
                             type="checkbox"
@@ -115,6 +122,25 @@ export function QueryResultsTable({
                           </div>
                         )}
                       </td>
+                      {excludeEditMode ? (
+                        <td style={tdStyle}>
+                          {getAutoRefreshExcludeReason(r) ? (
+                            <label
+                              style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}
+                              title="체크하면 조회 제외를 풀어 Schedule Flight 추가와 API 재조회에 포함"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={Boolean(r.refreshExcludeReleased)}
+                                onChange={() => onToggleExcludeRelease?.(r, i)}
+                                aria-label={`${getFlightKeyFromRow(r)} 조회 제외 해제`}
+                              />
+                            </label>
+                          ) : (
+                            <span style={{ color: "#64748b", fontSize: 11 }}>-</span>
+                          )}
+                        </td>
+                      ) : null}
                       <td
                         style={{
                           ...tdStyle,

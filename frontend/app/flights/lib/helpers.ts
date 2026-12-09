@@ -301,7 +301,8 @@ export function getSelectionKey(row: FlightRow, idx: number) {
   ].join("|");
 }
 
-export function getRefreshExcludeReason(row: FlightRow) {
+/** API remark 로 판정하는 자동 제외 사유(결항·도착 확정). 직접 바꿀 수 없다. */
+export function getAutoRefreshExcludeReason(row: FlightRow) {
   const remarkStatus = String(row.remark || "").toUpperCase();
 
   if (row.canceled || remarkStatus.includes("결항") || remarkStatus.includes("CANCEL")) {
@@ -313,6 +314,12 @@ export function getRefreshExcludeReason(row: FlightRow) {
   }
 
   return "";
+}
+
+/** 조회 제외 사유: 결항·도착 확정이면 제외. 단, '조회 제외 해제'로 직접 포함시킨 편은 제외하지 않는다. */
+export function getRefreshExcludeReason(row: FlightRow) {
+  if (row.refreshExcludeReleased) return "";
+  return getAutoRefreshExcludeReason(row);
 }
 
 export function isFinalCompletedRow(row: FlightRow) {
@@ -345,7 +352,19 @@ export function mergeRowsKeepFinal(previousRows: FlightRow[], refreshedRows: Fli
     return isFinalCompletedRow(row) && !refreshedFlightSet.has(flight);
   });
 
-  return [...finalRowsToKeep, ...refreshedRows];
+  // 직접 포함시킨(제외 해제) 표시는 API 재조회 결과에도 이어 준다.
+  const releasedSet = new Set(
+    previousRows
+      .filter((row) => row.refreshExcludeReleased)
+      .map((row) => getFlightDisplay(row).replace(/\s+/g, "").toUpperCase()),
+  );
+  const nextRefreshed = refreshedRows.map((row) =>
+    releasedSet.has(getFlightDisplay(row).replace(/\s+/g, "").toUpperCase())
+      ? { ...row, refreshExcludeReleased: true }
+      : row,
+  );
+
+  return [...finalRowsToKeep, ...nextRefreshed];
 }
 
 export function confirmedRegistrationNoFromRow(row?: FlightRow) {
