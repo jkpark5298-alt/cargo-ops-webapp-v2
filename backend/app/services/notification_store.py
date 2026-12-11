@@ -30,6 +30,10 @@ from app.services.flight_common import (
 _DOC_HISTORY = "notification_history"
 _DOC_SUBSCRIPTIONS = "push_subscriptions"
 _DOC_AUTO_STATUS = "auto_push_status"
+# 기기 종류(iPhone 등) → 구독이 만료돼 명단에서 빠진 시각. 같은 종류 기기가 다시 연결되면 지운다.
+_DOC_PUSH_EXPIRED = "push_expired"
+# 이 기간이 지난 끊김 기록은 더 알리지 않는다(쓰지 않는 옛 기기가 계속 경고를 내지 않도록).
+_PUSH_EXPIRED_NOTICE_DAYS = 7
 
 
 def _read_state_document(doc_key: str) -> Optional[Any]:
@@ -254,6 +258,65 @@ def _is_gone_push_error(exc: Exception) -> bool:
     return "410" in text and "gone" in text or "unsubscribed" in text or "expired" in text
 
 
+def _device_kind(user_agent: Any) -> str:
+    """User-Agent로 기기 종류를 나눈다. 끊김 알림에 '어느 기기'인지 보여 주는 용도."""
+    ua = str(user_agent or "")
+    if "iPhone" in ua or "iPod" in ua:
+        return "iPhone"
+    if "iPad" in ua:
+        return "iPad"
+    if "Android" in ua:
+        return "Android"
+    if "Windows" in ua:
+        return "Windows PC"
+    if "Macintosh" in ua or "Mac OS X" in ua:
+        return "Mac"
+    return "기타 기기"
+
+
+def _read_push_expired() -> Dict[str, str]:
+    remote = _read_state_document(_DOC_PUSH_EXPIRED)
+    return {str(k): str(v) for k, v in remote.items()} if isinstance(remote, dict) else {}
+
+
+def _mark_push_expired(user_agents: List[Any]) -> None:
+    """푸시 서버가 '구독 없음(404/410)'이라고 답해 명단에서 지운 기기를 기록한다."""
+    if not user_agents:
+        return
+    expired = _read_push_expired()
+    now = _now_kst_iso()
+    for ua in user_agents:
+        expired[_device_kind(ua)] = now
+    _write_state_document(_DOC_PUSH_EXPIRED, expired)
+
+
+def _clear_push_expired(user_agent: Any) -> None:
+    """기기가 다시 연결되면 같은 종류 기기의 끊김 기록을 지운다(기록이 있을 때만 쓴다)."""
+    expired = _read_push_expired()
+    kind = _device_kind(user_agent)
+    if kind in expired:
+        expired.pop(kind, None)
+        _write_state_document(_DOC_PUSH_EXPIRED, expired)
+
+
+def _recent_expired_devices() -> List[Dict[str, str]]:
+    """연결이 끊긴 채 아직 다시 연결되지 않은 기기 목록(최근 7일)."""
+    from datetime import datetime, timedelta
+
+    from app.services.flight_common import _now_kst
+
+    cutoff = _now_kst() - timedelta(days=_PUSH_EXPIRED_NOTICE_DAYS)
+    result: List[Dict[str, str]] = []
+    for device, at in _read_push_expired().items():
+        try:
+            when = datetime.fromisoformat(at).replace(tzinfo=None)
+        except ValueError:
+            continue
+        if when > cutoff:
+            result.append({"device": device, "at": at})
+    return result
+
+
 def _broadcast_web_push(payload: Dict[str, Any]) -> Dict[str, Any]:
     """저장된 모든 구독에 푸시를 보내고, 만료된 구독(404/410)은 목록에서 지운다."""
     sent = 0
@@ -277,6 +340,13 @@ def _broadcast_web_push(payload: Dict[str, Any]) -> Dict[str, Any]:
     removed = 0
     if gone:
         current = _read_push_subscriptions()
+        _mark_push_expired(
+            [
+                item.get("userAgent")
+                for item in current
+                if str((item.get("subscription") or {}).get("endpoint") or "") in gone
+            ]
+        )
         kept = [
             item
             for item in current
