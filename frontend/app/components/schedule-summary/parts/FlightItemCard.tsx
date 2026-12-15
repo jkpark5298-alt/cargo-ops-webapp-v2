@@ -1,6 +1,6 @@
 "use client";
 
-import { normalizeSummaryFlightKey } from "../../../lib/schedule-order";
+import { circledNumber, normalizeSummaryFlightKey } from "../../../lib/schedule-order";
 import { getFlightNoColor, getGateBadgeStyle } from "../../../lib/flight-status";
 import {
   formatAlertTitle,
@@ -23,6 +23,8 @@ export type FlightItemCardProps = {
   flightDeleting: boolean;
   focused: boolean;
   index: number;
+  /** 화면 순서 번호(1부터). 카드 편명 앞에 ①②③ 으로 표시 */
+  orderNumber?: number;
   item: import("../types").FlightRouteItem;
   onDeleteAlertHistoryItem: ((item: import("../../../lib/flight-alerts").FlightAlertHistoryItem) => void) | undefined;
   onDeleteFlight: ((flight: string) => void) | undefined;
@@ -49,6 +51,7 @@ export function FlightItemCard({
   flightDeleting,
   focused,
   index,
+  orderNumber,
   item,
   onDeleteAlertHistoryItem,
   onDeleteFlight,
@@ -96,6 +99,11 @@ export function FlightItemCard({
                   color: getFlightNoColor(item.departureCode, item.arrivalCode),
                 }}
               >
+                {orderNumber ? (
+                  <span data-order-number style={{ marginRight: 4 }}>
+                    {circledNumber(orderNumber)}
+                  </span>
+                ) : null}
                 {item.flight}
                 {item.gate && item.gate !== "-" ? (
                   <span

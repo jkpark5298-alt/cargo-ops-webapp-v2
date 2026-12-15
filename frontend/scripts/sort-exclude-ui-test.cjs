@@ -158,6 +158,25 @@ const isOn = (c, label) => { const b = buttonByText(c, label); return Boolean(b)
   check("해제한 뒤에는 다시 열어도 꺼져 있음", !isOn(r.container, "S") && !isOn(r.container, "A"));
   await unmount(r);
 
+  // ───────────── 1-1) 카드 번호(①②) + 홀/짝 보기 ─────────────
+  const PARITY_KEY = "cargo_ops_schedule_parity_filter_v1";
+  w.localStorage.clear();
+  r = await mount("app/page.js");
+  const nums = () => [...r.container.querySelectorAll("[data-order-number]")].map((n) => n.textContent.trim());
+  const cardFlights = () => [...r.container.querySelectorAll("[data-order-number]")].map((n) => n.parentElement.textContent.replace(/\s+/g, ""));
+  check("진행 중 카드에 ①② 번호가 편명 앞에 붙음", nums().join("") === "①②" && /^①KJ970/.test(cardFlights()[0]) && /^②KJ987/.test(cardFlights()[1]), cardFlights());
+  check("홀·짝 버튼이 보이고 처음에는 꺼져 있음", Boolean(buttonByText(r.container, "홀")) && Boolean(buttonByText(r.container, "짝")) && !isOn(r.container, "홀") && !isOn(r.container, "짝"));
+  await click(r.container, "홀");
+  check("홀 선택 → ① 카드(KJ970)만 보이고 저장됨", nums().join("") === "①" && isOn(r.container, "홀") && w.localStorage.getItem(PARITY_KEY) === "odd", [nums(), w.localStorage.getItem(PARITY_KEY)]);
+  await click(r.container, "짝");
+  check("짝 선택 → ② 카드(KJ987)만 보이고 번호는 ② 그대로", nums().join("") === "②" && /KJ987/.test(cardFlights()[0]) && isOn(r.container, "짝") && !isOn(r.container, "홀") && w.localStorage.getItem(PARITY_KEY) === "even", [nums(), cardFlights()]);
+  await unmount(r);
+  r = await mount("app/page.js", { clear: false });
+  check("다시 열어도 짝 선택이 유지됨", nums().join("") === "②" && isOn(r.container, "짝"), nums());
+  await click(r.container, "짝");
+  check("같은 짝을 한 번 더 누르면 해제되어 전체 표시(저장값 삭제)", nums().join("") === "①②" && w.localStorage.getItem(PARITY_KEY) === null, [nums(), w.localStorage.getItem(PARITY_KEY)]);
+  await unmount(r);
+
   // ───────────── 1-2) AFOCS 와 변경일시가 30분 이상 다르면 빨간 √ ─────────────
   afocsOverride = { KJ970: "11. 06. 15:35", KJ987: "11. 06. 20:00" }; // KJ970: 4시간 차이, KJ987: 25분 차이
   w.localStorage.clear();

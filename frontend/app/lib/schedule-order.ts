@@ -78,3 +78,36 @@ export function applyScheduleFlightOrder<T extends { flight: string }>(items: T[
     return items.indexOf(a) - items.indexOf(b);
   });
 }
+
+/** 초기화면 Schedule Flight 번호 홀수/짝수 보기: all(전체) | odd(홀수 번호만) | even(짝수 번호만) */
+export type ScheduleParityFilter = "all" | "odd" | "even";
+export const SCHEDULE_PARITY_FILTER_STORAGE_KEY = "cargo_ops_schedule_parity_filter_v1";
+
+export function loadScheduleParityFilter(): ScheduleParityFilter {
+  if (typeof window === "undefined") return "all";
+  try {
+    const raw = window.localStorage.getItem(SCHEDULE_PARITY_FILTER_STORAGE_KEY);
+    return raw === "odd" || raw === "even" ? raw : "all";
+  } catch {
+    return "all";
+  }
+}
+
+export function saveScheduleParityFilter(mode: ScheduleParityFilter) {
+  if (typeof window === "undefined") return;
+  try {
+    if (mode === "all") window.localStorage.removeItem(SCHEDULE_PARITY_FILTER_STORAGE_KEY);
+    else window.localStorage.setItem(SCHEDULE_PARITY_FILTER_STORAGE_KEY, mode);
+  } catch {
+    // 저장소를 못 써도 화면 동작에는 영향 없음
+  }
+}
+
+/** 카드 번호 표시: 1~20 ①~⑳, 21~35 ㉑~㉟, 36~50 ㊱~㊿, 그 이후는 (51) 형식 */
+export function circledNumber(n: number): string {
+  if (!Number.isFinite(n) || n < 1) return "";
+  if (n <= 20) return String.fromCharCode(0x2460 + n - 1);
+  if (n <= 35) return String.fromCharCode(0x3251 + n - 21);
+  if (n <= 50) return String.fromCharCode(0x32b1 + n - 36);
+  return `(${n})`;
+}

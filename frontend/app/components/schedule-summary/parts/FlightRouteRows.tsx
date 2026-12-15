@@ -64,12 +64,16 @@ export function FlightRouteRows({
     completedItems,
     draggingIndex,
     endDrag,
+    handleParityChange,
     handleSortModeChange,
     items,
     onDragMove,
+    orderNumbers,
+    parityFilter,
     setViewMode,
     sortMode,
     startDrag,
+    viewItems,
     viewMode,
     visibleItems,
   } = useFlightOrderState({ baseItems, room, setPendingDeleteFlight });
@@ -143,12 +147,13 @@ export function FlightRouteRows({
   }, []);
 
   const handleSendToCsmChecklist = () => {
-    const result = openCsmChecklistWithFlights(visibleItems, csmReport);
+    // CSM 전달은 홀/짝으로 걸러 보는 것과 무관하게 현재 보기(진행중/완료/전체)의 모든 편을 보낸다
+    const result = openCsmChecklistWithFlights(viewItems, csmReport);
     setCsmTransferOk(result.opened);
     setCsmTransferStatus(result.message);
   };
 
-  const visibleFlightLabels = visibleItems.map((item) => item.flight).join(", ");
+  const visibleFlightLabels = viewItems.map((item) => item.flight).join(", ");
 
   return (
     <div style={{ display: "grid", gap: 10, padding: "2px 0 10px" }}>
@@ -222,6 +227,24 @@ export function FlightRouteRows({
             >
               A
             </button>
+            <button
+              type="button"
+              onClick={() => handleParityChange("odd")}
+              title="번호가 홀수(①③⑤…)인 카드만 보기 · 한 번 더 누르면 해제"
+              aria-pressed={parityFilter === "odd"}
+              style={getSortCircleButtonStyle(parityFilter === "odd")}
+            >
+              홀
+            </button>
+            <button
+              type="button"
+              onClick={() => handleParityChange("even")}
+              title="번호가 짝수(②④⑥…)인 카드만 보기 · 한 번 더 누르면 해제"
+              aria-pressed={parityFilter === "even"}
+              style={getSortCircleButtonStyle(parityFilter === "even")}
+            >
+              짝
+            </button>
           </div>
         </div>
       )}
@@ -268,7 +291,7 @@ export function FlightRouteRows({
             focusNowMs != null && !completed && isItemInFocusWindow(item, focusNowMs);
 
           return (
-          <FlightItemCard key={`${normalizeSummaryFlightKey(item.flight)}-${item.route}`} canDragReorder={canDragReorder} completed={completed} draggingIndex={draggingIndex} endDrag={endDrag} expandedFlights={expandedFlights} flightAlertHistory={flightAlertHistory} flightDeleting={flightDeleting} focused={focused} index={index} item={item} onDeleteAlertHistoryItem={onDeleteAlertHistoryItem} onDeleteFlight={onDeleteFlight} onDragMove={onDragMove} onUpdateAfocsSkd={onUpdateAfocsSkd} departure={departureTimes[departureKey(item.scheduleDate, item.flight)]?.departure || ""} onUpdateDeparture={handleUpdateDeparture} onUpdateRegistration={handleUpdateRegistration} pendingDeleteFlight={pendingDeleteFlight} setPendingDeleteFlight={setPendingDeleteFlight} startDrag={startDrag} toggleExpandFlight={toggleExpandFlight} />
+          <FlightItemCard key={`${normalizeSummaryFlightKey(item.flight)}-${item.route}`} canDragReorder={canDragReorder} orderNumber={orderNumbers.get(`${normalizeSummaryFlightKey(item.flight)}|${item.route}`) ?? index + 1} completed={completed} draggingIndex={draggingIndex} endDrag={endDrag} expandedFlights={expandedFlights} flightAlertHistory={flightAlertHistory} flightDeleting={flightDeleting} focused={focused} index={index} item={item} onDeleteAlertHistoryItem={onDeleteAlertHistoryItem} onDeleteFlight={onDeleteFlight} onDragMove={onDragMove} onUpdateAfocsSkd={onUpdateAfocsSkd} departure={departureTimes[departureKey(item.scheduleDate, item.flight)]?.departure || ""} onUpdateDeparture={handleUpdateDeparture} onUpdateRegistration={handleUpdateRegistration} pendingDeleteFlight={pendingDeleteFlight} setPendingDeleteFlight={setPendingDeleteFlight} startDrag={startDrag} toggleExpandFlight={toggleExpandFlight} />
           );
         })
       ) : items.length > 0 ? (

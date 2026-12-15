@@ -232,6 +232,18 @@ test("정렬 S/A 선택은 해제하기 전까지 저장되고 다시 열어도 
   assert.strictEqual(scheduleOrder.loadScheduleSortMode(), "manual", "알 수 없는 값은 무시");
   delete store[scheduleOrder.SCHEDULE_SORT_MODE_STORAGE_KEY];
 });
+test("카드 번호: ①~⑳, ㉑~㉟, ㊱~㊿, 그 뒤는 (51)", () => {
+  const n = scheduleOrder.circledNumber;
+  assert.strictEqual(n(1), "①");
+  assert.strictEqual(n(14), "⑭");
+  assert.strictEqual(n(20), "⑳");
+  assert.strictEqual(n(21), "㉑");
+  assert.strictEqual(n(35), "㉟");
+  assert.strictEqual(n(36), "㊱");
+  assert.strictEqual(n(50), "㊿");
+  assert.strictEqual(n(51), "(51)");
+  assert.strictEqual(n(0), "");
+});
 test("조회 제외: 결항·도착 확정은 제외, '조회 제외 해제'로 직접 포함시킨 편은 포함", () => {
   const plain = row("KJ932", "HAN", "ICN", "202611061420");
   assert.strictEqual(helpers.getRefreshExcludeReason(plain), "");
