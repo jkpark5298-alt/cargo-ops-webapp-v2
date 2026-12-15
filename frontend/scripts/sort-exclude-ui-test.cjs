@@ -65,7 +65,8 @@ const mkRow = (f, dep, arr, t, remark = "") => {
 };
 // KJ971 은 API 비고가 '도착'이라 자동으로 조회 제외되는 편
 const ROWS = [mkRow("KJ970", "HKG", "ICN", "202611061935"), mkRow("KJ987", "ICN", "PVG", "202611062025"), mkRow("KJ971", "HKG", "ICN", "202611062250", "도착")];
-const mkRoom = () => ({ id: "latest", name: "2026.11.06 Schedule Flight", flightsInput: ROWS.map((r) => r.flightNo).join(", "), fixed: true, startDateTime: "2026-11-06T13:00", endDateTime: "2026-11-06T23:59", lastFetchedAt: "2026-11-06T09:00:00+09:00", rows: ROWS.map((r) => ({ ...r })) });
+let afocsOverride = {};
+const mkRoom = () => ({ id: "latest", name: "2026.11.06 Schedule Flight", flightsInput: ROWS.map((r) => r.flightNo).join(", "), fixed: true, startDateTime: "2026-11-06T13:00", endDateTime: "2026-11-06T23:59", lastFetchedAt: "2026-11-06T09:00:00+09:00", rows: ROWS.map((r) => ({ ...r, ...(afocsOverride[r.flightNo] ? { afocsSkd: afocsOverride[r.flightNo] } : {}) })) });
 global.fetch = w.fetch = async (url, init) => {
   const u = String(url).replace(/^https?:\/\/[^/]+/, "");
   const method = (init && init.method) || "GET";
@@ -157,7 +158,19 @@ const isOn = (c, label) => { const b = buttonByText(c, label); return Boolean(b)
   check("해제한 뒤에는 다시 열어도 꺼져 있음", !isOn(r.container, "S") && !isOn(r.container, "A"));
   await unmount(r);
 
-  // ───────────── 2) 편명 조회 및 저장: 조회 제외 수정 ─────────────
+  // ───────────── 1-2) AFOCS 와 변경일시가 30분 이상 다르면 빨간 √ ─────────────
+  afocsOverride = { KJ970: "11. 06. 15:35", KJ987: "11. 06. 20:00" }; // KJ970: 4시간 차이, KJ987: 25분 차이
+  w.localStorage.clear();
+  r = await mount("app/page.js");
+  const gapMarks = [...r.container.querySelectorAll('[data-afocs-gap="alert"]')];
+  check("30분 이상 차이 나는 편(KJ970)에만 빨간 √ 표시", gapMarks.length === 1 && /√/.test(gapMarks[0].textContent) && /ef4444|239,\s*68,\s*68/i.test(gapMarks[0].getAttribute("style") || ""), gapMarks.length);
+  const markCard = gapMarks[0] && gapMarks[0].closest("div[style*='border']");
+  check("√ 는 KJ970 카드 안에 있고 KJ987 카드에는 없음", Boolean(markCard) && /KJ970/.test(markCard.textContent) && !/KJ987/.test(markCard.textContent), markCard && markCard.textContent.slice(0, 60));
+  await unmount(r);
+  afocsOverride = {};
+  w.localStorage.clear();
+
+  // ───────────── 2) 편명 조회 및 저장: 조회 제외 해제 ─────────────
   r = await mount("app/flights/page.js");
   await click(r.container, "편명 직접 조회");
   const input = r.container.querySelector('input[placeholder*="예: 247"], textarea[placeholder*="예: 247"]');

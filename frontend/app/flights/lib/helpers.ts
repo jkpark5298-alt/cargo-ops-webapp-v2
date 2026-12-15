@@ -16,7 +16,7 @@ import {
   getFlightRowCandidateDates,
   normalizeAircraftRegistrationDate,
 } from "../../lib/aircraft-registration";
-import { formatExcelAfocsSkdFromDateAndTime, prepareAfocsSkdForSave } from "../../lib/afocs-skd";
+import { formatExcelAfocsSkdFromDateAndTime, prepareAfocsSkdForSave, reconcileAfocsAppliedTime } from "../../lib/afocs-skd";
 import {
   FLIGHT_ALERT_HISTORY_KEY,
   FLIGHT_ALERT_SNAPSHOT_KEY,
@@ -91,19 +91,23 @@ export function mergeManualRegistrationFields(
     const registrationNo =
       confirmedRegistrationNoFromRow(previous) || confirmedRegistrationNoFromRow(row);
 
-    return {
-      ...row,
-      afocsSkd: previous.afocsSkd || row.afocsSkd || "",
-      registrationNoEdited: Boolean(previous.registrationNoEdited || row.registrationNoEdited),
-      flightNoEdited: Boolean(previous.flightNoEdited || row.flightNoEdited),
-      ...(registrationNo
-        ? {
-            hlnbr: registrationNo,
-            registrationNo,
-            aircraftRegNo: registrationNo,
-          }
-        : {}),
-    };
+    // AFOCS 기준으로 바꾼 변경일시는 API 가 그대로면 유지, API 가 바꿨으면 API 를 따른다
+    return reconcileAfocsAppliedTime(
+      {
+        ...row,
+        afocsSkd: previous.afocsSkd || row.afocsSkd || "",
+        registrationNoEdited: Boolean(previous.registrationNoEdited || row.registrationNoEdited),
+        flightNoEdited: Boolean(previous.flightNoEdited || row.flightNoEdited),
+        ...(registrationNo
+          ? {
+              hlnbr: registrationNo,
+              registrationNo,
+              aircraftRegNo: registrationNo,
+            }
+          : {}),
+      },
+      previous,
+    );
   });
 }
 
@@ -128,7 +132,7 @@ export function patchScheduleRowsWithRegistrationFields(
       ? confirmedRegistrationNoFromRow(source) || confirmedRegistrationNoFromRow(row)
       : confirmedRegistrationNoFromRow(row) || confirmedRegistrationNoFromRow(source);
 
-    return {
+    return reconcileAfocsAppliedTime({
       ...row,
       afocsSkd: source.afocsSkd || row.afocsSkd || "",
       registrationNoEdited: Boolean(source.registrationNoEdited || row.registrationNoEdited),
@@ -139,7 +143,7 @@ export function patchScheduleRowsWithRegistrationFields(
             aircraftRegNo: registrationNo,
           }
         : {}),
-    };
+    }, source);
   });
 }
 

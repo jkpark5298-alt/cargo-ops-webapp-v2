@@ -206,4 +206,46 @@ check("제외 해제한 편(KJ977)은 도착 확정이어도 재조회 대상에
 check("제외 해제한 편은 excludedFlights 에 없음", "KJ977" not in released_result["excludedFlights"], released_result)
 check("판정 함수: 해제 표시가 있으면 제외 아님", monitor._is_refresh_excluded({"remark": "도착"}) is True and monitor._is_refresh_excluded({"remark": "도착", "refreshExcludeReleased": True}) is False)
 
+
+# ── AFOCS 입력으로 변경일시를 바꾼 편(afocsTimeApplied): API 가 그대로면 유지·알림 없음, API 가 바꾸면 API 를 따름 ──────────
+def _applied_room(api_est):
+    rows = []
+    for r in BASE.values():
+        nr = dict(r)
+        if nr["flightId"] == "KJ932":
+            nr.update(
+                estimatedDateTime="202611061330", formattedEstimatedTime="2026/11/06 13:30",  # AFOCS 기준으로 바꾼 값
+                afocsSkd="11. 06. 13:30", afocsTimeApplied=True,
+                apiEstimatedDateTime="202611061420", apiFormattedEstimatedTime="2026/11/06 14:20",
+            )
+        rows.append(nr)
+    return {**ROOM, "rows": rows}
+
+
+def _fresh_kj932(est):
+    return make_row("KJ932", "HAN", "ICN", "202611061420", est)
+
+
+_write_latest_schedule(_applied_room("202611061420"))
+AFOCS_FRESH = {k: dict(v) for k, v in BASE.items()}  # API 값은 그대로(KJ932 = 14:20)
+
+
+async def afocs_fake_get_flight_data(flight_no, start_date, end_date):
+    return [dict(AFOCS_FRESH[flight_no])] if flight_no in AFOCS_FRESH else []
+
+
+monitor.get_flight_data = afocs_fake_get_flight_data
+unchanged = asyncio.run(monitor._run_schedule_change_check(push_on_change=False))
+kept = {r["flightId"]: r for r in (_read_latest_schedule() or {}).get("rows", [])}
+check("API 가 그대로면 AFOCS 기준 변경일시 유지", kept["KJ932"]["estimatedDateTime"] == "202611061330" and kept["KJ932"].get("afocsTimeApplied") is True, kept["KJ932"])
+check("API 가 그대로면 시간 변경 알림 없음(AFOCS 로 바꾼 것을 API 변경으로 오인하지 않음)", all(c["flight"] != "KJ932" for c in unchanged["changes"]), unchanged["changes"])
+
+_write_latest_schedule(_applied_room("202611061420"))
+AFOCS_FRESH["KJ932"] = _fresh_kj932("202611061600")  # API 가 16:00 으로 바꿈
+bumped = asyncio.run(monitor._run_schedule_change_check(push_on_change=False))
+now_rows = {r["flightId"]: r for r in (_read_latest_schedule() or {}).get("rows", [])}
+check("API 가 바꾸면 알림이 가고(14:20 → 16:00)", any(c["flight"] == "KJ932" and any("14:20" in x and "16:00" in x for x in c["changes"]) for c in bumped["changes"]), bumped["changes"])
+check("API 가 바꾸면 변경일시는 API 값을 따르고 AFOCS 표시는 해제", now_rows["KJ932"]["estimatedDateTime"] == "202611061600" and not now_rows["KJ932"].get("afocsTimeApplied"), now_rows["KJ932"])
+check("AFOCS 값 자체는 그대로(30분 이상 차이면 화면에서 √ 로 알림)", now_rows["KJ932"].get("afocsSkd") == "11. 06. 13:30", now_rows["KJ932"].get("afocsSkd"))
+
 print(f"\n{passed}개 통과")

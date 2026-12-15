@@ -255,6 +255,50 @@ test("조회 제외: 결항·도착 확정은 제외, '조회 제외 해제'로 
   assert.strictEqual(helpers.isFinalCompletedRow(merged[0]), false, "재조회 후에도 해제 유지");
 });
 
+test("AFOCS 와 변경일시: 30분 이상 차이 표시, AFOCS 입력 시 변경일시를 AFOCS 기준으로, API 가 바꾸면 API 를 따름", () => {
+  const af = require(path.join(outDir, "app/lib/afocs-skd.js"));
+  const base = { flightNo: "KJ247", estimatedDateTime: "202612152243", formattedEstimatedTime: "2026/12/15 22:43", scheduleDateTime: "202612152100", formattedScheduleTime: "2026/12/15 21:00" };
+  assert.strictEqual(af.afocsGapMinutes("12. 15. 22:43", base), 0);
+  assert.strictEqual(af.isAfocsGapAlert("12. 15. 22:43", base), false, "같은 시각은 표시 없음");
+  assert.strictEqual(af.isAfocsGapAlert("12. 15. 22:14", base), false, "29분 차이는 표시 없음");
+  assert.strictEqual(af.isAfocsGapAlert("12. 15. 22:13", base), true, "정확히 30분 차이는 표시");
+  assert.strictEqual(af.isAfocsGapAlert("12. 16. 01:00", base), true, "AFOCS 가 늦어도 표시");
+  assert.strictEqual(af.isAfocsGapAlert("", base), false, "AFOCS 가 비면 표시 없음");
+  // 연말·연초: 12/31 23:30 변경일시 vs AFOCS 01.01 00:30 은 1시간 차이
+  const ny = { estimatedDateTime: "202612312330", formattedEstimatedTime: "2026/12/31 23:30" };
+  assert.strictEqual(af.afocsGapMinutes("01. 01. 00:30", ny), 60);
+
+  // 입력: 변경일시가 AFOCS 기준으로 바뀌고 API 원래 값이 적힌다
+  const applied = af.applyAfocsToChangeTime({ ...base, afocsSkd: "12. 15. 21:10" }, "12. 15. 21:10");
+  assert.strictEqual(applied.estimatedDateTime, "202612152110");
+  assert.strictEqual(applied.formattedEstimatedTime, "2026/12/15 21:10");
+  assert.strictEqual(applied.afocsTimeApplied, true);
+  assert.strictEqual(applied.apiEstimatedDateTime, "202612152243", "바꾸기 전 API 값을 기억");
+  assert.strictEqual(af.isAfocsGapAlert(applied.afocsSkd, applied), false, "적용 후에는 같은 시각이라 표시 없음");
+  assert.strictEqual(af.applyAfocsToChangeTime({ ...base }, "12. 15. 22:43").afocsTimeApplied, undefined, "같은 시각이면 바꾸지 않음");
+  // 다시 입력해도 처음 API 값이 기준으로 남는다
+  const again = af.applyAfocsToChangeTime({ ...applied, afocsSkd: "12. 15. 21:30" }, "12. 15. 21:30");
+  assert.strictEqual(again.apiEstimatedDateTime, "202612152243");
+  assert.strictEqual(again.estimatedDateTime, "202612152130");
+
+  // API 가 그대로(22:43)면 AFOCS 기준 유지
+  const sameApi = af.reconcileAfocsAppliedTime({ ...base }, applied);
+  assert.strictEqual(sameApi.estimatedDateTime, "202612152110");
+  assert.strictEqual(sameApi.afocsTimeApplied, true);
+  // API 가 바꾸면(23:30) API 값을 따르고 표시를 지운다
+  const changedApi = af.reconcileAfocsAppliedTime({ ...base, estimatedDateTime: "202612152330", formattedEstimatedTime: "2026/12/15 23:30" }, applied);
+  assert.strictEqual(changedApi.estimatedDateTime, "202612152330");
+  assert.strictEqual(changedApi.afocsTimeApplied, undefined);
+  assert.strictEqual(changedApi.apiEstimatedDateTime, undefined);
+  // 행 목록 병합(preserve) 경로도 동일
+  const keptRows = af.preserveAfocsSkdOnRows([{ ...base, flightId: "KJ247" }], [{ ...applied, flightId: "KJ247" }]);
+  assert.strictEqual(keptRows[0].estimatedDateTime, "202612152110");
+  assert.strictEqual(keptRows[0].afocsSkd, "12. 15. 21:10");
+  // 변경일시 API 값이 바뀐 뒤 AFOCS 와 30분 이상 다르면 √ 대상
+  const diverged = af.preserveAfocsSkdOnRows([{ ...base, flightId: "KJ247", estimatedDateTime: "202612152330", formattedEstimatedTime: "2026/12/15 23:30" }], [{ ...applied, flightId: "KJ247" }]);
+  assert.strictEqual(af.isAfocsGapAlert(diverged[0].afocsSkd, diverged[0]), true);
+});
+
 /* ───────── 서버 기록과 브라우저 기록 동기화 ───────── */
 const setLocal = (records) => store["cargo_ops_aircraft_registration_records_v1"] = JSON.stringify(records);
 const getLocal = () => JSON.parse(store["cargo_ops_aircraft_registration_records_v1"] || "[]");

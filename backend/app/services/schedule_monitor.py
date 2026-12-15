@@ -191,6 +191,42 @@ def _append_arrival_prealert_keys(keys: List[str]) -> Dict[str, Any]:
     return _write_auto_push_status(status)
 
 
+def _afocs_api_view(row: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """AFOCS 입력으로 변경일시를 바꾼 행은, 변경 알림 비교 시 '바꾸기 전 인천 API 값'으로 되돌려 본다."""
+    if not isinstance(row, dict) or not row.get("afocsTimeApplied"):
+        return row
+    view = dict(row)
+    view["estimatedDateTime"] = row.get("apiEstimatedDateTime") or ""
+    view["formattedEstimatedTime"] = row.get("apiFormattedEstimatedTime") or ""
+    return view
+
+
+def _reconcile_afocs_applied(incoming: Dict[str, Any], previous: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """새 API 행에 이전 행의 'AFOCS 기준 변경일시'를 이어 준다.
+    API 예상 시각이 적어 둔 값과 같으면(변동 없음) AFOCS 기준을 유지하고, 달라졌으면 새 API 값을 따른다."""
+    if not isinstance(previous, dict) or not previous.get("afocsTimeApplied"):
+        return incoming
+    api_now = str(
+        (incoming.get("apiEstimatedDateTime") if incoming.get("afocsTimeApplied") else incoming.get("estimatedDateTime")) or ""
+    ).strip()
+    api_then = str(previous.get("apiEstimatedDateTime") or "").strip()
+    merged = dict(incoming)
+    if api_now != api_then:
+        for key in ("afocsTimeApplied", "apiEstimatedDateTime", "apiFormattedEstimatedTime"):
+            merged.pop(key, None)
+        return merged
+    for key in (
+        "estimatedDateTime",
+        "formattedEstimatedTime",
+        "afocsTimeApplied",
+        "apiEstimatedDateTime",
+        "apiFormattedEstimatedTime",
+    ):
+        if key in previous:
+            merged[key] = previous[key]
+    return merged
+
+
 def _merge_latest_rows(
     existing_rows: List[Dict[str, Any]],
     updated_rows: List[Dict[str, Any]],
@@ -221,7 +257,8 @@ def _merge_latest_rows(
                     continue
                 if str(existing_value or "").strip():
                     merged_row[field] = existing.get(field)
-            merged_by_flight[flight] = merged_row
+            # AFOCS 기준으로 바꾼 변경일시: API 가 그대로면 유지, 바뀌었으면 API 를 따른다
+            merged_by_flight[flight] = _reconcile_afocs_applied(merged_row, existing)
         else:
             merged_by_flight[flight] = row
 
@@ -487,7 +524,8 @@ async def _run_schedule_change_check_unlocked(push_on_change: bool = True) -> Di
             continue
 
         previous = previous_latest.get(flight)
-        changes = _row_changed_fields(previous, current)
+        # AFOCS 로 바꾼 변경일시는 '바꾸기 전 API 값'과 비교해, API 가 실제로 바꿀 때만 알림이 간다
+        changes = _row_changed_fields(_afocs_api_view(previous), current)
 
         if changes:
             changed_items.append(_build_changed_item(flight, current, changes))

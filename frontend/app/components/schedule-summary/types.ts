@@ -34,6 +34,8 @@ export type FlightRouteItem = {
   afocsSkd: string;
   afocsSkdDate: string;
   afocsSkdTime: string;
+  /** AFOCS 와 변경일시가 30분 이상 차이 → 빨간 √ 표시 */
+  afocsGapAlert: boolean;
   changeTimeDate: string;
   changeTimeTime: string;
   gate: string;

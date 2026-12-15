@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
-import { prepareAfocsSkdForSave } from "../../lib/afocs-skd";
+import { applyAfocsToChangeTime, prepareAfocsSkdForSave } from "../../lib/afocs-skd";
 import { applyAfocsTimesToMonthly } from "../../lib/monthly-schedule";
 import {
   type AircraftRegistrationRecord,
@@ -207,10 +207,8 @@ export function useRegistrationEditor({
       const updatedRows = rows.map((row) => {
         const flightKey = getFlightKeyFromRow(row);
         if (Object.prototype.hasOwnProperty.call(afocsSkdInlineDrafts, flightKey)) {
-          return {
-            ...row,
-            afocsSkd: prepareAfocsSkdForSave(afocsSkdInlineDrafts[flightKey], row),
-          };
+          const savedAfocs = prepareAfocsSkdForSave(afocsSkdInlineDrafts[flightKey], row);
+          return applyAfocsToChangeTime({ ...row, afocsSkd: savedAfocs }, savedAfocs);
         }
         return row;
       });
@@ -243,10 +241,8 @@ export function useRegistrationEditor({
     const updatedRows = (selectedRoom.rows || []).map((row) => {
       const flightKey = getFlightKeyFromRow(row);
       if (Object.prototype.hasOwnProperty.call(afocsSkdInlineDrafts, flightKey)) {
-        return {
-          ...row,
-          afocsSkd: prepareAfocsSkdForSave(afocsSkdInlineDrafts[flightKey], row),
-        };
+        const savedAfocs = prepareAfocsSkdForSave(afocsSkdInlineDrafts[flightKey], row);
+        return applyAfocsToChangeTime({ ...row, afocsSkd: savedAfocs }, savedAfocs);
       }
       return row;
     });
@@ -346,7 +342,7 @@ export function useRegistrationEditor({
         }
         if (matchedExcel?.afocsSkd) {
           matchedAfocs += 1;
-          next = { ...next, afocsSkd: matchedExcel.afocsSkd };
+          next = applyAfocsToChangeTime({ ...next, afocsSkd: matchedExcel.afocsSkd }, matchedExcel.afocsSkd);
         }
         return next;
       });

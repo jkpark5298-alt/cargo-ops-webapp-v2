@@ -35,6 +35,11 @@ export type FlightRow = {
   flightNoEdited?: boolean;
   /** '조회 제외 해제'에서 직접 포함시킨 편 — 도착·결항 확정이어도 Schedule Flight 추가·API 재조회 대상이 된다 */
   refreshExcludeReleased?: boolean;
+  /** AFOCS SKD 입력으로 변경일시(예상 시각)를 AFOCS 기준으로 바꾼 편. 인천 API 값이 바뀌기 전까지 유지한다. */
+  afocsTimeApplied?: boolean;
+  /** 위 적용 직전 인천 API 의 예상 시각(원본). API 가 이 값과 달라지면 API 값을 따른다. */
+  apiEstimatedDateTime?: string;
+  apiFormattedEstimatedTime?: string;
 };
 
 export type MonitorRoom = {

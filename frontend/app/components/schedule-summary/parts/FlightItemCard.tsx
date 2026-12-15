@@ -117,6 +117,16 @@ export function FlightItemCard({
               <div style={{ display: "flex", gap: 6, alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap" }}>
                 {focused ? <span style={focusBadgeStyle}>집중조회</span> : null}
                 {completed ? <span style={completedBadgeStyle}>자동조회 제외</span> : null}
+                {item.afocsGapAlert ? (
+                  <span
+                    data-afocs-gap="alert"
+                    title="AFOCS SKD와 변경일시가 30분 이상 차이 납니다. 확인하세요."
+                    aria-label="AFOCS와 변경일시 30분 이상 차이"
+                    style={{ color: "#ef4444", fontWeight: 900, fontSize: 18 }}
+                  >
+                    √
+                  </span>
+                ) : null}
                 <CompactDateTimeFields
                   label="AFOCS"
                   date={item.afocsSkdDate}

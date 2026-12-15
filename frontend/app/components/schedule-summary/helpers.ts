@@ -3,6 +3,7 @@ import { applyScheduleFlightOrder, normalizeSummaryFlightKey } from "../../lib/s
 import { getFlightNo, getRegistrationNo } from "../../lib/flight-keys";
 import { getAircraftRegistrationDateFromRow } from "../../lib/aircraft-registration";
 import {
+  isAfocsGapAlert,
   parseAfocsDateTime,
   parseAfocsSkdSortValueFromParts,
   resolveAfocsSkdForDisplay,
@@ -105,6 +106,7 @@ export function getFlightRouteItems(room: MonitorRoom | null) {
         afocsSkd: resolveAfocsSkdForDisplay(row.afocsSkd || "", row),
         afocsSkdDate: afocsParts.date,
         afocsSkdTime: afocsParts.time,
+        afocsGapAlert: isAfocsGapAlert(row.afocsSkd, row),
         gate: getGateDisplay(row),
         hasResult: true,
         departureCode: row.departureCode || "",
@@ -158,6 +160,7 @@ export function getFlightRouteItems(room: MonitorRoom | null) {
       afocsSkd: "",
       afocsSkdDate: "",
       afocsSkdTime: "",
+      afocsGapAlert: false,
       gate: "",
       hasResult: false,
       departureCode: "",

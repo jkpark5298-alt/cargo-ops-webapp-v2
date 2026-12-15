@@ -42,6 +42,7 @@ import {
   type ScheduleSlotKey,
 } from "./flights/lib/schedule-slots";
 import {
+  applyAfocsToChangeTime,
   combineAfocsSkdParts,
   fillEmptyAfocsSkdOnRows,
   hasAfocsSkdUpdates,
@@ -581,7 +582,8 @@ export default function HomePage() {
     const updatedRows = (latestRoom.rows || []).map((row) => {
       const rowFlightKey = normalizeFlightKey(getFlightNo(row));
       if (rowFlightKey === flightKey) {
-        return { ...row, afocsSkd: normalizedValue };
+        // AFOCS 와 변경일시가 다르면 변경일시를 AFOCS 기준으로 바꾼다(이후 API 가 바꾸면 API 를 따름)
+        return applyAfocsToChangeTime({ ...row, afocsSkd: normalizedValue }, normalizedValue);
       }
       return row;
     });

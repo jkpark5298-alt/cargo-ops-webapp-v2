@@ -17,6 +17,7 @@ import {
 import { FragmentRow } from "./FragmentRow";
 import { HlRegistrationInput } from "./HlRegistrationInput";
 import { AfocsSkdPartInputs } from "./AfocsSkdPartInputs";
+import { isAfocsGapAlert } from "../../lib/afocs-skd";
 import { DetailToggleButton } from "./DetailToggleButton";
 
 export function FixedResultsTable({
@@ -136,6 +137,16 @@ export function FixedResultsTable({
                       row={row}
                       onChange={onAfocsSkdDraftChange}
                     />
+                    {isAfocsGapAlert(row.afocsSkd, row) ? (
+                    <span
+                      data-afocs-gap="alert"
+                      title="AFOCS SKD와 변경일시가 30분 이상 차이 납니다. 확인하세요."
+                      aria-label="AFOCS와 변경일시 30분 이상 차이"
+                      style={{ color: "#ef4444", fontWeight: 900, fontSize: 16, marginLeft: 6 }}
+                    >
+                      √
+                    </span>
+                    ) : null}
                   </td>
                   <td
                     style={{

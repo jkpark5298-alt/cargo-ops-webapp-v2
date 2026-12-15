@@ -479,6 +479,105 @@ export function getRowFlightKeyForAfocs(row: { flightId?: string; flightNo?: str
     .toUpperCase();
 }
 
+/** AFOCS 와 변경일시가 이 분(30분) 이상 차이 나면 확인 표시(√)를 띄운다 */
+export const AFOCS_GAP_ALERT_MINUTES = 30;
+
+type AfocsTimedRow = AfocsSkdFlightRow & {
+  afocsSkd?: string;
+  afocsTimeApplied?: boolean;
+  apiEstimatedDateTime?: string;
+  apiFormattedEstimatedTime?: string;
+};
+
+/** AFOCS 값(연도 없음)을 기준 시각(변경일시)과 가장 가까운 연도로 해석한다(연말·연초 대비). */
+function parseAfocsNear(value: string, reference: Date): Date | null {
+  const parsed = parseAfocsDateTime(value);
+  if (!parsed) return null;
+  let best = parsed;
+  let bestGap = Infinity;
+  for (const year of [reference.getFullYear() - 1, reference.getFullYear(), reference.getFullYear() + 1]) {
+    const candidate = new Date(year, parsed.getMonth(), parsed.getDate(), parsed.getHours(), parsed.getMinutes(), 0);
+    const gap = Math.abs(candidate.getTime() - reference.getTime());
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+/** AFOCS − 변경일시(분). 둘 중 하나라도 해석할 수 없으면 null. */
+export function afocsGapMinutes(afocsSkd: string | undefined, row?: AfocsSkdFlightRow | null): number | null {
+  const afocsText = String(afocsSkd || "").trim();
+  if (!afocsText || !row) return null;
+  const change = parseScheduleSourceDateTime(getRowScheduleDateTimeSource(row));
+  if (!change) return null;
+  const afocs = parseAfocsNear(afocsText, change);
+  if (!afocs) return null;
+  return Math.round((afocs.getTime() - change.getTime()) / 60000);
+}
+
+export function isAfocsGapAlert(afocsSkd: string | undefined, row?: AfocsSkdFlightRow | null): boolean {
+  const gap = afocsGapMinutes(afocsSkd, row);
+  return gap !== null && Math.abs(gap) >= AFOCS_GAP_ALERT_MINUTES;
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * AFOCS SKD 를 입력(저장)했을 때, 변경일시가 AFOCS 와 다르면 AFOCS 기준으로 바꾼다.
+ * 바꾸기 직전 인천 API 의 예상 시각은 따로 적어 두어, API 가 나중에 다른 값으로 바뀌면 API 값을 따르게 한다.
+ */
+export function applyAfocsToChangeTime<T extends AfocsTimedRow>(row: T, afocsSkd: string): T {
+  const gap = afocsGapMinutes(afocsSkd, row);
+  if (gap === null || gap === 0) return row;
+  const change = parseScheduleSourceDateTime(getRowScheduleDateTimeSource(row));
+  if (!change) return row;
+  const afocs = parseAfocsNear(String(afocsSkd), change);
+  if (!afocs) return row;
+
+  const date = `${afocs.getFullYear()}${pad2(afocs.getMonth() + 1)}${pad2(afocs.getDate())}`;
+  const clock = `${pad2(afocs.getHours())}${pad2(afocs.getMinutes())}`;
+  const alreadyApplied = Boolean(row.afocsTimeApplied);
+
+  return {
+    ...row,
+    estimatedDateTime: `${date}${clock}`,
+    formattedEstimatedTime: `${afocs.getFullYear()}/${pad2(afocs.getMonth() + 1)}/${pad2(afocs.getDate())} ${pad2(afocs.getHours())}:${pad2(afocs.getMinutes())}`,
+    afocsTimeApplied: true,
+    // 처음 적용할 때만 API 원래 값을 적어 둔다(다시 입력해도 첫 API 값이 기준)
+    apiEstimatedDateTime: alreadyApplied ? row.apiEstimatedDateTime || "" : String(row.estimatedDateTime || ""),
+    apiFormattedEstimatedTime: alreadyApplied ? row.apiFormattedEstimatedTime || "" : String(row.formattedEstimatedTime || ""),
+  };
+}
+
+/**
+ * 새로 받은 API 행(incoming)에 이전 행(previous)의 'AFOCS 기준 변경일시'를 이어 준다.
+ * API 예상 시각이 적어 둔 값과 같으면(API 변동 없음) AFOCS 기준 시각을 유지하고,
+ * 달라졌으면(API 가 바꿈) 새 API 값을 그대로 따른다.
+ */
+export function reconcileAfocsAppliedTime<T extends AfocsTimedRow>(incoming: T, previous?: T | null): T {
+  if (!previous?.afocsTimeApplied) return incoming;
+  // incoming 이 이미 AFOCS 기준으로 바뀐 행이면 그 안에 적어 둔 API 원래 값과 비교한다
+  const apiNow = String(incoming.afocsTimeApplied ? incoming.apiEstimatedDateTime : incoming.estimatedDateTime || "").trim();
+  const apiThen = String(previous.apiEstimatedDateTime || "").trim();
+  if (apiNow !== apiThen) {
+    const next = { ...incoming };
+    delete next.afocsTimeApplied;
+    delete next.apiEstimatedDateTime;
+    delete next.apiFormattedEstimatedTime;
+    return next;
+  }
+  return {
+    ...incoming,
+    estimatedDateTime: previous.estimatedDateTime,
+    formattedEstimatedTime: previous.formattedEstimatedTime,
+    afocsTimeApplied: true,
+    apiEstimatedDateTime: previous.apiEstimatedDateTime,
+    apiFormattedEstimatedTime: previous.apiFormattedEstimatedTime,
+  };
+}
+
 export function preserveAfocsSkdOnRows<
   T extends { flightId?: string; flightNo?: string; afocsSkd?: string },
 >(incomingRows: T[], previousRows?: T[] | null): T[] {
@@ -495,7 +594,8 @@ export function preserveAfocsSkdOnRows<
     const prev = key ? prevMap.get(key) : undefined;
     const prevAfocs = String(prev?.afocsSkd || "").trim();
     if (!prev || !prevAfocs) return row;
-    return { ...row, afocsSkd: prev.afocsSkd };
+    // AFOCS 기준으로 바꾼 변경일시는 API 가 그대로면 유지, 바뀌었으면 API 를 따른다.
+    return reconcileAfocsAppliedTime({ ...row, afocsSkd: prev.afocsSkd } as T & AfocsTimedRow, prev as T & AfocsTimedRow);
   });
 }
 
@@ -574,7 +674,7 @@ export function mergeRowPreservingAfocsSkd<T extends { afocsSkd?: string }>(
   if (prevAfocs) {
     merged.afocsSkd = existing.afocsSkd;
   }
-  return merged;
+  return reconcileAfocsAppliedTime(merged as T & AfocsTimedRow, existing as T & AfocsTimedRow) as T;
 }
 
 export function combineAfocsSkdParts(
