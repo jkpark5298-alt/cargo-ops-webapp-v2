@@ -115,7 +115,8 @@ export function FixedResultsTable({
                     </td>
                   ) : null}
                   <td style={{ ...tdStyle, color: getFlightNoColor(row.departureCode, row.arrivalCode) }}>
-                    {formatFlightDisplayWithMarker(row, hlDrafts)}
+                    {getComputedFlightStatus(row) === "결항" ? <span data-canceled-mark style={{ color: "#ff3b3b", fontWeight: 900, marginRight: 4 }}>(결항)</span> : null}
+{formatFlightDisplayWithMarker(row, hlDrafts)}
                   </td>
                   <td style={tdStyle}>
                     <HlRegistrationInput

@@ -151,7 +151,8 @@ export function QueryResultsTable({
                         {getComputedFlightStatus(r)}
                       </td>
                       <td style={{ ...tdStyle, color: getFlightNoColor(r.departureCode, r.arrivalCode) }}>
-                        {formatFlightDisplayWithMarker(r, hlInlineDrafts)}
+                        {getComputedFlightStatus(r) === "결항" ? <span data-canceled-mark style={{ color: "#ff3b3b", fontWeight: 900, marginRight: 4 }}>(결항)</span> : null}
+{formatFlightDisplayWithMarker(r, hlInlineDrafts)}
                       </td>
                       <td style={tdStyle}>
                         <HlRegistrationInput

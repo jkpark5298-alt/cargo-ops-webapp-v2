@@ -104,6 +104,7 @@ export function FlightItemCard({
                     {circledNumber(orderNumber)}
                   </span>
                 ) : null}
+                {item.status === "결항" ? <span data-canceled-mark style={{ color: "#ff3b3b", fontWeight: 900, marginRight: 4 }}>(결항)</span> : null}
                 {item.flight}
                 {item.gate && item.gate !== "-" ? (
                   <span
