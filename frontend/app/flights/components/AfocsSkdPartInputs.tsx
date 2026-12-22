@@ -54,7 +54,7 @@ export function AfocsSkdPartInputs({
   };
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+    <div style={{ display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
       <input
         value={dateValue}
         onChange={(event) => setDateValue(event.target.value)}
@@ -65,12 +65,14 @@ export function AfocsSkdPartInputs({
         placeholder="MM.DD"
         style={{
           ...hlInlineInputStyle,
-          minWidth: 58,
-          width: 64,
+          minWidth: 84,
+          width: 88,
           color: "#fcd34d",
           fontWeight: 800,
           border: "1px solid rgba(59, 130, 246, 0.4)",
           textAlign: "center",
+          boxSizing: "border-box",
+          fontSize: 16,
         }}
         aria-label={`${flightKey} AFOCS 월일`}
       />
@@ -84,12 +86,14 @@ export function AfocsSkdPartInputs({
         placeholder="HH:mm"
         style={{
           ...hlInlineInputStyle,
-          minWidth: 54,
-          width: 58,
+          minWidth: 84,
+          width: 88,
           color: "#fcd34d",
           fontWeight: 800,
           border: "1px solid rgba(59, 130, 246, 0.4)",
           textAlign: "center",
+          boxSizing: "border-box",
+          fontSize: 16,
         }}
         aria-label={`${flightKey} AFOCS 시간`}
       />
