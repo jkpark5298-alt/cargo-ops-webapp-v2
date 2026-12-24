@@ -101,5 +101,6 @@ INCHEON_API_SERVICE_KEY=키 uvicorn app.main:app --reload
 python scripts/api_smoke_test.py result.json   # /flights API 스모크 테스트
 python scripts/weather_test.py                  # 날씨 서비스(실패·부분 성공·성공·캐시) 테스트
 python scripts/registration_store_test.py       # 등록기호 저장소(Supabase·재시작 복구·최신 우선·장애) 테스트
+python scripts/egress_cache_test.py             # Supabase 전송량 절약(바뀐 경우만 전체 읽기, gzip) 테스트
 ```
 임시 파일 저장소와 가짜 인천 API로 `/flights` 주요 API를 호출해 응답을 JSON으로 저장합니다. 코드를 옮기거나 나눈 뒤 변경 전/후 결과를 `diff` 해서 동작 차이를 확인합니다.

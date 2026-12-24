@@ -13,6 +13,7 @@ from app.services.flight_common import (
     AIRCRAFT_REGISTRATION_FILE,
     KST,
     _now_kst_iso,
+    _supabase_get_with_count,
     _supabase_request,
     _supabase_usage_enabled,
 )
@@ -231,9 +232,27 @@ def _record_from_supabase_row(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 _REGISTRATION_TABLE_PATH = "/rest/v1/aircraft_registration_records"
 _REGISTRATION_PAGE_SIZE = 1000
-# 저장(_save_aircraft_registrations)은 캐시를 바로 갱신하므로, 다시 읽는 간격은 길게 둔다(Supabase 전송량 절약).
+# 저장(_save_aircraft_registrations)은 캐시를 바로 갱신한다.
+# 5분마다 "개수 + 마지막 수정 시각"만 확인하고(1KB 미만), 바뀌었을 때만 전체(약 300KB)를 다시 읽는다.
+# 전에는 5분마다 전체를 읽어 하루 약 75MB의 Supabase 전송량을 썼다.
 _REGISTRATION_CACHE_SECONDS = 300.0
-_registration_cache: Dict[str, Any] = {"records": None, "expires": 0.0}
+# 확인 값이 같아도 이 시간이 지나면 한 번은 전체를 다시 읽는다(직접 DB를 고친 경우 대비).
+_REGISTRATION_FULL_RELOAD_SECONDS = 6 * 3600.0
+_registration_cache: Dict[str, Any] = {"records": None, "expires": 0.0, "sig": None, "loadedAt": 0.0}
+
+
+def _registration_signature() -> Optional[str]:
+    """등록기록 표의 확인 값(개수 + 마지막 updated_at). 실패하면 None."""
+    try:
+        rows, count = _supabase_get_with_count(
+            f"{_REGISTRATION_TABLE_PATH}?select=updated_at&order=updated_at.desc&limit=1"
+        )
+    except Exception:
+        return None
+    if count is None or not isinstance(rows, list):
+        return None
+    latest = rows[0].get("updated_at") if rows and isinstance(rows[0], dict) else ""
+    return f"{count}|{latest or ''}"
 
 
 def _read_registrations_from_supabase() -> List[Dict[str, Any]]:
@@ -331,6 +350,17 @@ def _read_aircraft_registrations(strict: bool = False) -> List[Dict[str, Any]]:
     if not _supabase_usage_enabled():
         return _read_registrations_from_file()
 
+    # 가벼운 확인: 지난번 전체 읽기 뒤로 바뀐 것이 없으면 기억한 기록을 그대로 쓴다.
+    signature = _registration_signature()
+    if (
+        cached is not None
+        and signature is not None
+        and signature == _registration_cache.get("sig")
+        and now - float(_registration_cache.get("loadedAt") or 0.0) < _REGISTRATION_FULL_RELOAD_SECONDS
+    ):
+        _registration_cache["expires"] = now + _REGISTRATION_CACHE_SECONDS
+        return [dict(record) for record in cached]
+
     try:
         records = _dedupe_registrations(_read_registrations_from_supabase())
         if not records:
@@ -345,6 +375,8 @@ def _read_aircraft_registrations(strict: bool = False) -> List[Dict[str, Any]]:
 
     _registration_cache["records"] = records
     _registration_cache["expires"] = now + _REGISTRATION_CACHE_SECONDS
+    _registration_cache["sig"] = signature
+    _registration_cache["loadedAt"] = now
     _write_registrations_to_file(records)
     return [dict(record) for record in records]
 
@@ -376,6 +408,9 @@ def _save_aircraft_registrations(incoming_records: List[Dict[str, Any]], mode: s
     _write_registrations_to_file(merged)
     _registration_cache["records"] = merged
     _registration_cache["expires"] = time.monotonic() + _REGISTRATION_CACHE_SECONDS
+    if accepted and _supabase_usage_enabled():
+        # 방금 저장한 내용까지 반영된 확인 값으로 맞춰, 다음 확인 때 전체를 다시 읽지 않게 한다.
+        _registration_cache["sig"] = _registration_signature()
 
     return {"records": [dict(record) for record in merged], "savedAt": _now_kst_iso(), "changed": len(accepted)}
 

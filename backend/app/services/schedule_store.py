@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
+import copy
 import json
+import time
 import re
 import urllib.error
 import urllib.parse
@@ -68,9 +70,45 @@ def _write_latest_schedule_to_file(room: Dict[str, Any]) -> Dict[str, Any]:
     return payload
 
 
+# 서버 알림 반복이 1분마다 최신 방을 읽는다. 방 전체(약 8KB)를 매번 받지 않고
+# updated_at만 먼저 확인해서, 바뀌었을 때만 전체를 받는다(Supabase 전송량 절약).
+_LATEST_ROW_FULL_RELOAD_SECONDS = 3600.0
+_latest_row_cache: Dict[str, Any] = {"row": None, "updatedAt": None, "loadedAt": 0.0}
+
+
+def _remember_latest_row(row: Optional[Dict[str, Any]]) -> None:
+    if isinstance(row, dict) and isinstance(row.get("room"), dict) and row.get("updated_at"):
+        _latest_row_cache["row"] = copy.deepcopy(row)
+        _latest_row_cache["updatedAt"] = str(row.get("updated_at"))
+        _latest_row_cache["loadedAt"] = time.monotonic()
+    else:
+        _latest_row_cache["row"] = None
+        _latest_row_cache["updatedAt"] = None
+        _latest_row_cache["loadedAt"] = 0.0
+
+
 def _read_latest_schedule_from_supabase() -> Optional[Dict[str, Any]]:
     if not _supabase_usage_enabled():
         return None
+
+    cached_row = _latest_row_cache.get("row")
+    if (
+        isinstance(cached_row, dict)
+        and time.monotonic() - float(_latest_row_cache.get("loadedAt") or 0.0) < _LATEST_ROW_FULL_RELOAD_SECONDS
+    ):
+        probe_query = urllib.parse.urlencode({"id": "eq.default", "select": "updated_at", "limit": "1"})
+        try:
+            probe = _supabase_request("GET", f"/rest/v1/latest_schedule_rooms?{probe_query}")
+        except Exception:
+            probe = None
+        if (
+            isinstance(probe, list)
+            and probe
+            and isinstance(probe[0], dict)
+            and str(probe[0].get("updated_at") or "") == _latest_row_cache.get("updatedAt")
+        ):
+            # 호출한 쪽이 방을 고쳐도 기억한 값이 바뀌지 않게 복사본을 넘긴다.
+            return _latest_schedule_from_supabase_row(copy.deepcopy(cached_row))
 
     query = urllib.parse.urlencode(
         {
@@ -86,10 +124,14 @@ def _read_latest_schedule_from_supabase() -> Optional[Dict[str, Any]]:
         return None
 
     if not isinstance(rows, list) or not rows:
+        _remember_latest_row(None)
         return None
 
     row = rows[0]
-    return _latest_schedule_from_supabase_row(row) if isinstance(row, dict) else None
+    if not isinstance(row, dict):
+        return None
+    _remember_latest_row(row)
+    return _latest_schedule_from_supabase_row(copy.deepcopy(row))
 
 
 def _write_latest_schedule_to_supabase(room: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -115,10 +157,12 @@ def _write_latest_schedule_to_supabase(room: Dict[str, Any]) -> Optional[Dict[st
             },
         )
     except Exception:
+        _remember_latest_row(None)
         return None
 
     if isinstance(result, list) and result and isinstance(result[0], dict):
-        saved = _latest_schedule_from_supabase_row(result[0])
+        _remember_latest_row(result[0])
+        saved = _latest_schedule_from_supabase_row(copy.deepcopy(result[0]))
         if saved:
             return saved
 

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
+import gzip
 import json
 import os
 import time
@@ -141,15 +142,27 @@ def _supabase_headers() -> Dict[str, str]:
         "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
         "Content-Type": "application/json",
         "Accept": "application/json",
+        # 응답을 압축해서 받는다(Supabase 전송량이 약 1/5로 줄어든다).
+        "Accept-Encoding": "gzip",
     }
 
 
-def _supabase_request(
+def _read_supabase_response(response: Any) -> Any:
+    raw_bytes = response.read()
+    if (response.headers.get("Content-Encoding") or "").lower() == "gzip":
+        raw_bytes = gzip.decompress(raw_bytes)
+    raw = raw_bytes.decode("utf-8")
+    if not raw:
+        return None
+    return json.loads(raw)
+
+
+def _build_supabase_request(
     method: str,
     path: str,
-    payload: Optional[Dict[str, Any]] = None,
-    extra_headers: Optional[Dict[str, str]] = None,
-) -> Any:
+    payload: Optional[Dict[str, Any]],
+    extra_headers: Optional[Dict[str, str]],
+) -> urllib.request.Request:
     if not _supabase_usage_enabled():
         raise RuntimeError("Supabase usage storage is not configured.")
 
@@ -161,15 +174,30 @@ def _supabase_request(
     if extra_headers:
         headers.update(extra_headers)
 
-    request = urllib.request.Request(
+    return urllib.request.Request(
         f"{SUPABASE_URL}{path}",
         data=body,
         headers=headers,
         method=method,
     )
 
+
+def _supabase_request(
+    method: str,
+    path: str,
+    payload: Optional[Dict[str, Any]] = None,
+    extra_headers: Optional[Dict[str, str]] = None,
+) -> Any:
+    request = _build_supabase_request(method, path, payload, extra_headers)
     with urllib.request.urlopen(request, timeout=8) as response:
-        raw = response.read().decode("utf-8")
-        if not raw:
-            return None
-        return json.loads(raw)
+        return _read_supabase_response(response)
+
+
+def _supabase_get_with_count(path: str) -> Tuple[Any, Optional[int]]:
+    """GET 결과와 함께 전체 행 개수(Prefer: count=exact)를 돌려준다. 변경 여부를 가볍게 확인할 때 쓴다."""
+    request = _build_supabase_request("GET", path, None, {"Prefer": "count=exact"})
+    with urllib.request.urlopen(request, timeout=8) as response:
+        content_range = response.headers.get("Content-Range") or ""
+        total = content_range.rsplit("/", 1)[-1] if "/" in content_range else ""
+        count = int(total) if total.isdigit() else None
+        return _read_supabase_response(response), count
