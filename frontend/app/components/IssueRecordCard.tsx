@@ -63,16 +63,14 @@ export function IssueRecordCard({
   handleResetLocalDraft,
 }: IssueRecordCardProps) {
   const handlePasteImage = (event: ClipboardEvent<HTMLDivElement>) => {
-    const imageItem = Array.from(event.clipboardData.items).find((item) =>
-      item.type.startsWith("image/"),
-    );
-    const file = imageItem?.getAsFile();
+    const files = Array.from(event.clipboardData.items)
+      .filter((item) => item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => Boolean(file));
 
     event.preventDefault();
 
-    if (!file) return;
-
-    handlePastedImage(file);
+    files.forEach((file) => handlePastedImage(file));
   };
 
   const handlePasteButton = async () => {
@@ -88,19 +86,21 @@ export function IssueRecordCard({
 
       const items = await clipboard.read();
 
+      let pasted = 0;
       for (const item of items) {
         const imageType = item.types.find((type) => type.startsWith("image/"));
         if (!imageType) continue;
 
         const blob = await item.getType(imageType);
         const ext = imageType.includes("png") ? "png" : imageType.includes("webp") ? "webp" : "jpg";
-        const file = new File([blob], `pasted-image-${Date.now()}.${ext}`, {
+        const file = new File([blob], `pasted-image-${Date.now()}-${pasted}.${ext}`, {
           type: blob.type || imageType,
         });
 
         handlePastedImage(file);
-        return;
+        pasted += 1;
       }
+      if (pasted > 0) return;
 
       window.alert("클립보드에 붙여넣을 이미지가 없습니다. 이미지를 먼저 복사해 주세요.");
     } catch {

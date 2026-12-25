@@ -93,16 +93,15 @@ export function DailyRecordCard({
   handleResetLocalDraft,
 }: DailyRecordCardProps) {
   const handlePasteImageToSlot = (event: ClipboardEvent<HTMLDivElement>, slotKey: ImageSlotKey) => {
-    const imageItem = Array.from(event.clipboardData.items).find((item) =>
-      item.type.startsWith("image/"),
-    );
-    const file = imageItem?.getAsFile();
+    const files = Array.from(event.clipboardData.items)
+      .filter((item) => item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => Boolean(file));
 
     event.preventDefault();
 
-    if (!file) return;
-
-    handlePastedImage(slotKey, file);
+    // 여러 장을 한꺼번에 복사했으면 모두 순서대로 저장한다.
+    files.forEach((file) => handlePastedImage(slotKey, file));
   };
 
   const handlePasteButtonToSlot = async (slotKey: ImageSlotKey) => {
@@ -118,19 +117,21 @@ export function DailyRecordCard({
 
       const items = await clipboard.read();
 
+      let pasted = 0;
       for (const item of items) {
         const imageType = item.types.find((type) => type.startsWith("image/"));
         if (!imageType) continue;
 
         const blob = await item.getType(imageType);
         const ext = imageType.includes("png") ? "png" : imageType.includes("webp") ? "webp" : "jpg";
-        const file = new File([blob], `pasted-image-${Date.now()}.${ext}`, {
+        const file = new File([blob], `pasted-image-${Date.now()}-${pasted}.${ext}`, {
           type: blob.type || imageType,
         });
 
         handlePastedImage(slotKey, file);
-        return;
+        pasted += 1;
       }
+      if (pasted > 0) return;
 
       window.alert("클립보드에 붙여넣을 이미지가 없습니다. 이미지를 먼저 복사해 주세요.");
     } catch {

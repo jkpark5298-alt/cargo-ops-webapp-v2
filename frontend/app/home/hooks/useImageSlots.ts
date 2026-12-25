@@ -54,6 +54,10 @@ export function useImageSlots({
 
   // Supabase 이미지 전송 중 플래그 → 자동 싱크 이미지 덮어쓰기 방지
   const imagesSavingRef = useRef(false);
+  // 여러 장을 연달아 붙여넣어도 서로 덮어쓰지 않도록 한 장씩 순서대로 저장한다.
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingSavesRef = useRef(0);
+  const lastPersistedRef = useRef<SavedImage[] | null>(null);
 
   const openCamera = (slotKey: ImageSlotKey) => {
     pendingImageSlotRef.current = slotKey;
@@ -67,6 +71,7 @@ export function useImageSlots({
 
   const persistImages = (nextImages: SavedImage[], successMessage: string) => {
     dailyLocalEditAtRef.current = Date.now();
+    lastPersistedRef.current = nextImages;
     setImages(nextImages);
     const saved = saveImages(nextImages);
 
@@ -139,9 +144,27 @@ export function useImageSlots({
       return;
     }
 
+    pendingSavesRef.current += 1;
+    const isChained = pendingSavesRef.current > 1;
+    saveQueueRef.current = saveQueueRef.current
+      .catch(() => undefined)
+      .then(() => runSaveImageFileToSlot(file, slotKey, sourceLabel, isChained))
+      .catch(() => undefined)
+      .then(() => {
+        pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
+      });
+  };
+
+  const runSaveImageFileToSlot = (
+    file: File,
+    slotKey: ImageSlotKey,
+    sourceLabel: "카메라 촬영" | "사진첩 선택" | "붙여넣기",
+    isChained: boolean,
+  ) => new Promise<void>((resolve) => {
     const reader = new FileReader();
 
     reader.onload = async () => {
+     try {
       const originalDataUrl = String(reader.result || "");
 
       if (!originalDataUrl) return;
@@ -181,7 +204,7 @@ export function useImageSlots({
       for (const plan of resizePlans) {
         const dataUrl = await resizeImageDataUrl(originalDataUrl, plan.maxSize, plan.quality);
         const nextImage: SavedImage = {
-          id: `${Date.now()}`,
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           type: slotKey,
           label,
           savedAt,
@@ -189,8 +212,14 @@ export function useImageSlots({
           capturedAt: metadata.capturedAt,
           locationText: metadata.locationText,
         };
-        const latestImages = loadImages();
-        const nextImages = upsertImageBySlot(latestImages.length > 0 ? latestImages : images, nextImage);
+        const stored = loadImages();
+        const baseImages =
+          isChained && lastPersistedRef.current
+            ? lastPersistedRef.current
+            : stored.length > 0
+              ? stored
+              : images;
+        const nextImages = upsertImageBySlot(baseImages, nextImage);
 
         if (saveImages(nextImages)) {
           savedImage = nextImage;
@@ -204,7 +233,7 @@ export function useImageSlots({
         // 기기 저장소에 못 넣는 경우라도 화면과 서버에는 읽을 수 있는 화질로 올린다(서버가 기준 저장본).
         const dataUrl = await resizeImageDataUrl(originalDataUrl, 1280, 0.75);
         savedImage = {
-          id: `${Date.now()}`,
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           type: slotKey,
           label,
           savedAt,
@@ -212,7 +241,10 @@ export function useImageSlots({
           capturedAt: metadata.capturedAt,
           locationText: metadata.locationText,
         };
-        savedImages = upsertImageBySlot(images, savedImage);
+        savedImages = upsertImageBySlot(
+          isChained && lastPersistedRef.current ? lastPersistedRef.current : images,
+          savedImage,
+        );
       }
 
       persistImages(
@@ -224,15 +256,18 @@ export function useImageSlots({
       setImageViewerImage((current) =>
         current?.type === slotKey ? savedImage : current,
       );
-
+     } finally {
+      resolve();
+     }
     };
 
     reader.onerror = () => {
       setNotice("이미지를 읽는 중 오류가 발생했습니다.");
+      resolve();
     };
 
     reader.readAsDataURL(file);
-  };
+  });
 
   const handleImageSelected = (
     event: React.ChangeEvent<HTMLInputElement>,
