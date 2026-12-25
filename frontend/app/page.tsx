@@ -129,7 +129,9 @@ export default function HomePage() {
   const [scheduleSyncCheckedAt, setScheduleSyncCheckedAt] = useState("");
   const [scheduleApiSyncStatus, setScheduleApiSyncStatus] = useState("");
   const [scheduleApiSyncLoading, setScheduleApiSyncLoading] = useState(false);
-  const [scheduleFlightDeleting, setScheduleFlightDeleting] = useState(false);
+  // 삭제는 화면에서 즉시 사라지게 하고, 서버 반영은 뒤에서 한 건씩 순서대로 처리한다(연속 삭제 가능).
+  const scheduleDeleteQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const scheduleDeletePendingRef = useRef(0);
   const [incheonApiUsage, setIncheonApiUsage] = useState<IncheonApiUsage | null>(null);
   const [weather, setWeather] = useState<WeatherInfo>(DEFAULT_WEATHER);
   const [weatherLoading, setWeatherLoading] = useState(false);
@@ -670,13 +672,13 @@ export default function HomePage() {
   };
 
   const handleDeleteFlightFromSchedule = async (flight: string) => {
-    if (!latestRoom || scheduleFlightDeleting) return;
+    if (!latestRoom) return;
 
     const targetFlight = normalizeFlightKey(flight);
     if (!targetFlight) return;
 
-    setScheduleFlightDeleting(true);
-    setScheduleApiSyncStatus(`${targetFlight} 삭제 중...`);
+    scheduleDeletePendingRef.current += 1;
+    setScheduleApiSyncStatus(`${targetFlight} 삭제 중... (화면에서는 먼저 제거됨)`);
 
     const updatedRoom = removeFlightFromScheduleRoom(latestRoom, targetFlight);
     const hasRemaining = isActiveScheduleRoom(updatedRoom);
@@ -702,36 +704,45 @@ export default function HomePage() {
       clearFlightAlertSnapshot();
     }
 
-    try {
-      // 서버가 최신 일정과 연동 슬롯에서 한 번에 삭제하고 삭제 기록을 남긴다(되살아남 방지).
-      await removeFlightFromScheduleOnServer(targetFlight);
+    const runServerDelete = async () => {
+      try {
+        // 서버가 최신 일정과 연동 슬롯에서 한 번에 삭제하고 삭제 기록을 남긴다(되살아남 방지).
+        await removeFlightFromScheduleOnServer(targetFlight);
 
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem("cargo_ops_latest_schedule_updated_at", new Date().toISOString());
-      }
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("cargo_ops_latest_schedule_updated_at", new Date().toISOString());
+        }
 
-      setScheduleApiSyncStatus(
-        hasRemaining
-          ? `${targetFlight} 삭제 완료 · 서버/다른 기기 반영`
-          : `${targetFlight} 삭제 완료 · 남은 편명이 없어 Schedule Flight를 비웠습니다.`,
-      );
-      setScheduleSyncCheckedAt(getCurrentSyncLabel());
-    } catch (error) {
-      // 서버에 반영되지 않았으므로 화면도 되돌린다(그대로 두면 다음 동기화 때 조용히 되살아난다).
-      setRooms(previousRooms);
-      saveRooms(previousRooms);
-      if (previousSnapshot) {
-        setFlightAlertSnapshot(previousSnapshot);
-        saveFlightAlertSnapshot(previousSnapshot);
+        setScheduleApiSyncStatus(
+          hasRemaining
+            ? `${targetFlight} 삭제 완료 · 서버/다른 기기 반영`
+            : `${targetFlight} 삭제 완료 · 남은 편명이 없어 Schedule Flight를 비웠습니다.`,
+        );
+        setScheduleSyncCheckedAt(getCurrentSyncLabel());
+      } catch (error) {
+        // 서버에 반영되지 않았으므로 화면에서 먼저 지운 편을 서버 기준으로 되돌린다(그대로 두면 다음 동기화 때 조용히 되살아난다).
+        if (scheduleDeletePendingRef.current <= 1) {
+          setRooms(previousRooms);
+          saveRooms(previousRooms);
+          if (previousSnapshot) {
+            setFlightAlertSnapshot(previousSnapshot);
+            saveFlightAlertSnapshot(previousSnapshot);
+          }
+        } else {
+          void syncLatestScheduleFromServer(false);
+        }
+        setScheduleApiSyncStatus(
+          error instanceof Error
+            ? `${targetFlight} 삭제하지 못했습니다(서버 반영 실패): ${error.message} · 편은 그대로 유지됩니다.`
+            : `${targetFlight} 삭제하지 못했습니다(서버 반영 실패) · 편은 그대로 유지됩니다.`,
+        );
+      } finally {
+        scheduleDeletePendingRef.current = Math.max(0, scheduleDeletePendingRef.current - 1);
       }
-      setScheduleApiSyncStatus(
-        error instanceof Error
-          ? `${targetFlight} 삭제하지 못했습니다(서버 반영 실패): ${error.message} · 편은 그대로 유지됩니다.`
-          : `${targetFlight} 삭제하지 못했습니다(서버 반영 실패) · 편은 그대로 유지됩니다.`,
-      );
-    } finally {
-      setScheduleFlightDeleting(false);
-    }
+    };
+    scheduleDeleteQueueRef.current = scheduleDeleteQueueRef.current
+      .catch(() => undefined)
+      .then(runServerDelete);
   };
 
   const syncLatestScheduleFromServer = async (showNotice = true) => {
@@ -1236,7 +1247,6 @@ export default function HomePage() {
           syncCheckedAt={scheduleSyncCheckedAt}
           apiSyncStatus={scheduleApiSyncStatus}
           apiSyncLoading={scheduleApiSyncLoading}
-          flightDeleting={scheduleFlightDeleting}
           onOpenScheduleFlight={openScheduleFlight}
           onRefreshLatestSchedule={handleRefreshLatestSchedule}
           flightAlertHistory={flightAlertHistory}
