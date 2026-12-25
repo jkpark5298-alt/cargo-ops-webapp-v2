@@ -58,6 +58,10 @@ export function FlightRouteRows({
   const baseItems = useMemo(() => getFlightRouteItems(room), [room]);
   const [expandedFlights, setExpandedFlights] = useState<Record<string, boolean>>({});
   const [pendingDeleteFlight, setPendingDeleteFlight] = useState("");
+  // "DEL 편명": 편명(숫자)만 입력해 바로 삭제
+  const [delMode, setDelMode] = useState(false);
+  const [delInput, setDelInput] = useState("");
+  const [delMessage, setDelMessage] = useState("");
   const {
     activeItems,
     canDragReorder,
@@ -154,6 +158,25 @@ export function FlightRouteRows({
   };
 
   const visibleFlightLabels = viewItems.map((item) => item.flight).join(", ");
+
+  const handleDelByNumber = () => {
+    const raw = delInput.trim().toUpperCase().replace(/[\s\-]+/g, "");
+    if (!raw) return;
+    if (!onDeleteFlight) return;
+    const digits = raw.replace(/^[A-Z]+/, "").replace(/^0+(?=\d)/, "");
+    const match = baseItems.find((item) => {
+      const key = normalizeSummaryFlightKey(item.flight);
+      if (/^[A-Z]+\d+$/.test(raw) && key === raw) return true;
+      return key.replace(/^[A-Z]+/, "").replace(/^0+(?=\d)/, "") === digits;
+    });
+    if (!match) {
+      setDelMessage(`${raw} 편이 Schedule Flight에 없습니다.`);
+      return;
+    }
+    onDeleteFlight(match.flight);
+    setDelMessage(`${match.flight} 삭제했습니다.`);
+    setDelInput("");
+  };
 
   return (
     <div style={{ display: "grid", gap: 10, padding: "2px 0 10px" }}>
@@ -270,6 +293,82 @@ export function FlightRouteRows({
           <div style={scheduleSummaryFlightListStyle}>
             {visibleFlightLabels || "-"}
           </div>
+          {onDeleteFlight ? (
+            <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                data-del-mode-button
+                onClick={() => {
+                  setDelMode((on) => !on);
+                  setDelMessage("");
+                }}
+                aria-pressed={delMode}
+                style={{
+                  padding: "5px 10px",
+                  borderRadius: 8,
+                  border: "1px solid rgba(248, 113, 113, 0.55)",
+                  background: delMode ? "rgba(239, 68, 68, 0.35)" : "rgba(239, 68, 68, 0.12)",
+                  color: "#fecaca",
+                  fontSize: 12,
+                  fontWeight: 900,
+                  cursor: "pointer",
+                }}
+              >
+                DEL 편명
+              </button>
+              {delMode ? (
+                <>
+                  <input
+                    data-del-input
+                    value={delInput}
+                    autoFocus
+                    inputMode="numeric"
+                    placeholder="편명 숫자 (예: 285)"
+                    aria-label="삭제할 편명 숫자 입력"
+                    onChange={(event) => {
+                      setDelInput(event.target.value);
+                      setDelMessage("");
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") handleDelByNumber();
+                    }}
+                    style={{
+                      width: 130,
+                      padding: "5px 8px",
+                      borderRadius: 8,
+                      border: "1px solid rgba(248, 113, 113, 0.45)",
+                      background: "#020617",
+                      color: "#f8fafc",
+                      fontSize: 14,
+                      fontWeight: 800,
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-del-submit
+                    onClick={handleDelByNumber}
+                    style={{
+                      padding: "5px 10px",
+                      borderRadius: 8,
+                      border: "1px solid rgba(248, 113, 113, 0.55)",
+                      background: "rgba(239, 68, 68, 0.22)",
+                      color: "#fecaca",
+                      fontSize: 12,
+                      fontWeight: 900,
+                      cursor: "pointer",
+                    }}
+                  >
+                    삭제
+                  </button>
+                </>
+              ) : null}
+              {delMessage ? (
+                <span data-del-message style={{ fontSize: 12, color: "#fca5a5", fontWeight: 750 }}>
+                  {delMessage}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       )}
 

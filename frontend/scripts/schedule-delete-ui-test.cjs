@@ -219,6 +219,28 @@ const storedFlights = () => { try { return JSON.parse(w.localStorage.getItem("ca
   check("삭제하지 못했다는 안내가 보임", text(r.container).includes("삭제하지 못했습니다"));
   await act(async () => { r.root.unmount(); });
 
+  // 3) DEL 편명: 숫자만 입력해 삭제
+  server = mkRoom(FL); deleteMode = "ok";
+  r = await open();
+  await clickNth(r.container, "DEL 편명", 0);
+  const delInput = () => r.container.querySelector("[data-del-input]");
+  check("DEL 편명을 누르면 입력칸이 나타남", !!delInput());
+  const typeDel = async (v) => { await act(async () => { setNativeValue(delInput(), v); }); };
+  await typeDel("999");
+  await act(async () => { delInput().dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  for (let i = 0; i < 3; i++) await act(async () => { await sleep(120); });
+  check("없는 번호는 삭제하지 않고 안내", text(r.container).includes("999 편이 Schedule Flight에 없습니다") && calls.filter((c) => c.startsWith("DELETE ")).length === 0);
+  await typeDel("987");
+  await act(async () => { delInput().dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  for (let i = 0; i < 5; i++) await act(async () => { await sleep(150); });
+  const dc = calls.filter((c) => c.startsWith("DELETE "));
+  check("숫자 987 입력 → KJ987 삭제 API 호출", dc.length === 1 && /schedule-flights\/KJ987/.test(dc[0]), dc);
+  check("DEL 편명 삭제 후 화면·저장소에서 KJ987 제거", !storedFlights().includes("KJ987") && storedFlights().includes("KJ970"), storedFlights());
+  await typeDel("KJ971");
+  await clickNth(r.container, "삭제", 0);
+  check("KJ971 전체 편명 입력도 삭제", !storedFlights().includes("KJ971"), storedFlights());
+  await act(async () => { r.root.unmount(); });
+
   console.log("\n" + pass + "개 통과");
   process.exit(process.exitCode || 0);
 })();
